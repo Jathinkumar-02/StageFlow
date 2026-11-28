@@ -112,7 +112,7 @@ const BookingCard = ({ booking, onCancel }) => {
             onClick={() => onCancel(id)}
             className="px-3 py-1.5 rounded-lg text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors"
           >
-            Cancel Booking
+            Cancel Bookings
           </button>
         )}
       </div>
