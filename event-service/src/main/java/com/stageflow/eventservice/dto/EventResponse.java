@@ -14,6 +14,7 @@ public class EventResponse {
     private LocalDateTime eventDate;
     private Integer capacity;
     private Integer availableSeats;
+    private java.math.BigDecimal ticketPrice;
     private EventStatus status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -26,6 +27,7 @@ public class EventResponse {
         this.eventDate = event.getEventDate();
         this.capacity = event.getCapacity();
         this.availableSeats = event.getAvailableSeats();
+        this.ticketPrice = event.getTicketPrice() != null ? event.getTicketPrice() : java.math.BigDecimal.ZERO;
         this.status = event.getStatus();
         this.createdAt = event.getCreatedAt();
         this.updatedAt = event.getUpdatedAt();
@@ -69,5 +71,9 @@ public class EventResponse {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public java.math.BigDecimal getTicketPrice() {
+        return ticketPrice;
     }
 }

@@ -1,145 +1,87 @@
 import React from "react";
-import { Monitor, Armchair, CheckCircle2 } from "lucide-react";
+import { Armchair } from "lucide-react";
+import { groupSeatsByRow } from "../utils/seats";
+
+const LEGEND = [
+  { cls: "", label: "Free" },
+  { cls: "seat-picked", label: "Your pick" },
+  { cls: "seat-held", label: "On hold" },
+  { cls: "seat-taken", label: "Taken" },
+];
 
 const SeatSelector = ({ selectedSeat, onSelectSeat, seats = [], disabled = false }) => {
   if (!seats || seats.length === 0) {
     return (
-      <div className="glass-card p-10 rounded-2xl max-w-xl mx-auto text-center space-y-3 border-slate-800">
-        <Armchair className="w-12 h-12 text-slate-500 mx-auto" />
-        <h3 className="text-base font-semibold text-slate-200">Seats are not available yet</h3>
-        <p className="text-xs text-slate-400 max-w-sm mx-auto">
-          Seat layout has not been generated for this event yet.
-        </p>
+      <div className="card-flat p-10 text-center space-y-2">
+        <Armchair className="w-10 h-10 text-faint mx-auto" />
+        <p className="font-semibold">Seat map coming soon</p>
+        <p className="text-sm text-muted">Seats appear automatically once the event has a capacity.</p>
       </div>
     );
   }
 
-  let rowsMap = {};
+  const { rows, rowKeys } = groupSeatsByRow(seats);
 
-  seats.forEach((seat) => {
-    const rowLetter = seat.seatNumber ? seat.seatNumber.charAt(0) : "A";
-    if (!rowsMap[rowLetter]) rowsMap[rowLetter] = [];
-    rowsMap[rowLetter].push(seat);
-  });
-
-  const rowKeys = Object.keys(rowsMap).sort();
-
-  const getSeatStyle = (seat) => {
-    const isSelected = selectedSeat === seat.id;
-
-    if (isSelected) {
-      return "bg-indigo-600 text-white border-indigo-400 ring-2 ring-indigo-400 ring-offset-2 ring-offset-slate-950 scale-105 shadow-lg shadow-indigo-600/50 cursor-pointer";
-    }
-
-    switch (seat.status) {
-      case "BOOKED":
-        return "bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed opacity-60";
-      case "HELD":
-        return "bg-amber-500/20 text-amber-400 border-amber-500/40 cursor-not-allowed";
-      case "AVAILABLE":
-      default:
-        return disabled
-          ? "bg-slate-900 text-slate-400 border-slate-800 cursor-not-allowed"
-          : "bg-slate-900 text-slate-200 border-slate-700 hover:border-indigo-500 hover:text-indigo-300 hover:bg-slate-800 cursor-pointer";
-    }
+  const seatClass = (seat) => {
+    if (seat.id === selectedSeat) return "seat seat-picked";
+    if (seat.status === "BOOKED") return "seat seat-taken";
+    if (seat.status === "HELD") return "seat seat-held";
+    return "seat";
   };
 
-  const handleSeatClick = (seat) => {
+  const statusText = (seat) =>
+    seat.id === selectedSeat ? "selected" : seat.status === "AVAILABLE" ? "free" : seat.status === "HELD" ? "on hold" : "taken";
+
+  const handleClick = (seat) => {
     if (disabled || seat.status !== "AVAILABLE") return;
-    if (selectedSeat === seat.id) {
-      onSelectSeat(null);
-    } else {
-      onSelectSeat(seat.id);
-    }
+    onSelectSeat(selectedSeat === seat.id ? null : seat.id);
   };
-
-  // Find selected seat object
-  let selectedSeatObj = null;
-  if (selectedSeat !== null && selectedSeat !== undefined) {
-    if (seats && seats.length > 0) {
-      selectedSeatObj = seats.find((s) => s.id === selectedSeat);
-    }
-    if (!selectedSeatObj) {
-      selectedSeatObj = { id: selectedSeat, seatNumber: String(selectedSeat) };
-    }
-  }
 
   return (
-    <div className="glass-card p-6 rounded-2xl max-w-xl mx-auto space-y-6">
-      {/* Screen / Stage Indicator */}
-      <div className="text-center space-y-2">
-        <div className="relative w-full max-w-md mx-auto py-2 px-4 rounded-xl bg-gradient-to-b from-indigo-500/20 to-transparent border-t-2 border-indigo-500 shadow-inner flex items-center justify-center space-x-2">
-          <Monitor className="w-4 h-4 text-indigo-400" />
-          <span className="text-xs font-semibold text-indigo-300 tracking-widest uppercase">
-            SCREEN / STAGE
-          </span>
-        </div>
-        <p className="text-xs text-slate-400">Select an available seat to proceed with booking</p>
+    <div className="card p-4 sm:p-6">
+      {/* Stage */}
+      <div className="mx-auto max-w-md mb-6 text-center">
+        <div className="h-2 rounded-full bg-highlight" aria-hidden="true" />
+        <p className="eyebrow mt-2">Stage</p>
       </div>
 
-      {/* Seat Grid Layout */}
-      <div className="space-y-3 max-w-md mx-auto py-4">
-        {rowKeys.map((rowLetter) => (
-          <div key={rowLetter} className="flex items-center justify-center space-x-3">
-            <span className="w-6 text-center text-xs font-mono font-bold text-slate-500">
-              {rowLetter}
-            </span>
-            <div className="flex space-x-2 sm:space-x-3">
-              {rowsMap[rowLetter].map((seat) => (
-                <button
-                  key={seat.id}
-                  type="button"
-                  disabled={disabled || seat.status !== "AVAILABLE"}
-                  onClick={() => handleSeatClick(seat)}
-                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border text-xs font-mono font-bold flex flex-col items-center justify-center transition-all duration-200 ${getSeatStyle(
-                    seat
-                  )}`}
-                  title={`Seat ${seat.seatNumber || seat.id} (${seat.status})`}
-                >
-                  <Armchair className="w-3.5 h-3.5 mb-0.5" />
-                  <span>{seat.seatNumber || seat.id}</span>
-                </button>
-              ))}
+      {/* Grid: scrolls sideways on narrow screens instead of squashing seats */}
+      <div className="overflow-x-auto -mx-2 px-2 pb-2">
+        <div className="w-max mx-auto space-y-1.5 sm:space-y-2" role="grid" aria-label="Seat map">
+          {rowKeys.map((row) => (
+            <div key={row} className="flex items-center gap-2 sm:gap-3" role="row">
+              <span className="w-6 text-right text-xs font-bold text-faint shrink-0" aria-hidden="true">{row}</span>
+              <div className="flex gap-1.5 sm:gap-2">
+                {rows[row].map((seat) => (
+                  <button
+                    key={seat.id}
+                    type="button"
+                    role="gridcell"
+                    className={seatClass(seat)}
+                    disabled={disabled || seat.status !== "AVAILABLE"}
+                    aria-pressed={seat.id === selectedSeat}
+                    aria-label={`Seat ${seat.seatNumber}, ${statusText(seat)}`}
+                    onClick={() => handleClick(seat)}
+                  >
+                    {seat.seatNumber.replace(/^[A-Z]+/, "")}
+                  </button>
+                ))}
+              </div>
+              <span className="w-6 text-xs font-bold text-faint shrink-0" aria-hidden="true">{row}</span>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
       {/* Legend */}
-      <div className="border-t border-slate-800/80 pt-4 flex flex-wrap items-center justify-around gap-3 text-xs text-slate-300">
-        <div className="flex items-center space-x-1.5">
-          <div className="w-4 h-4 rounded bg-slate-900 border border-slate-700"></div>
-          <span>Available</span>
-        </div>
-        <div className="flex items-center space-x-1.5">
-          <div className="w-4 h-4 rounded bg-indigo-600 border border-indigo-400"></div>
-          <span>Selected</span>
-        </div>
-        <div className="flex items-center space-x-1.5">
-          <div className="w-4 h-4 rounded bg-amber-500/20 border border-amber-500/40"></div>
-          <span>Held</span>
-        </div>
-        <div className="flex items-center space-x-1.5">
-          <div className="w-4 h-4 rounded bg-slate-800 border border-slate-700 opacity-60"></div>
-          <span>Booked</span>
-        </div>
-      </div>
-
-      {selectedSeatObj && (
-        <div className="bg-indigo-950/40 border border-indigo-500/30 rounded-xl p-3 flex items-center justify-between text-xs">
-          <span className="text-slate-300 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            Selected Seat: <strong className="font-mono text-indigo-300 text-sm">{selectedSeatObj.seatNumber || selectedSeatObj.id}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => onSelectSeat(null)}
-            className="text-slate-400 hover:text-slate-200 underline"
-          >
-            Clear
-          </button>
-        </div>
-      )}
+      <ul className="mt-5 pt-4 border-t border-line-soft flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted">
+        {LEGEND.map((l) => (
+          <li key={l.label} className="flex items-center gap-2">
+            <span className={`seat ${l.cls} !w-4 !h-4 !rounded-[4px]`} aria-hidden="true" />
+            {l.label}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 };

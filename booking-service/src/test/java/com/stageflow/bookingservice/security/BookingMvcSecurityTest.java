@@ -34,6 +34,13 @@ class BookingMvcSecurityTest {
     @Mock
     private BookingService bookingService;
 
+    @org.mockito.Spy
+    private com.stageflow.bookingservice.service.TicketService ticketService =
+            new com.stageflow.bookingservice.service.TicketService("test-ticket-secret");
+
+    @org.mockito.Mock
+    private com.stageflow.bookingservice.service.PaymentService paymentService;
+
     @InjectMocks
     private BookingController bookingController;
 
@@ -43,8 +50,16 @@ class BookingMvcSecurityTest {
     private String userToken;
     private String adminToken;
 
+    // Standalone MockMvc has no Spring Security filter chain to clear the context after
+    // each request (the real app does), so clear it here to keep tests independent.
+    @org.junit.jupiter.api.AfterEach
+    void clearContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
     @BeforeEach
     void setUp() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
         jwtService = new JwtService("StageFlowJwtSecretKeyForCollegeProject2026SecureAuthentication123456789");
         jwtAuthenticationFilter = new JwtAuthenticationFilter(jwtService);
 
@@ -53,8 +68,8 @@ class BookingMvcSecurityTest {
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 
-        userToken = "Bearer " + jwtService.generateToken("user@stageflow.com", "USER", 3600000);
-        adminToken = "Bearer " + jwtService.generateToken("admin@stageflow.com", "ADMIN", 3600000);
+        userToken = "Bearer " + jwtService.generateToken("user@stageflow.com", "USER", 5L, 3600000);
+        adminToken = "Bearer " + jwtService.generateToken("admin@stageflow.com", "ADMIN", 1L, 3600000);
     }
 
     @Test
@@ -99,7 +114,6 @@ class BookingMvcSecurityTest {
         mockMvc.perform(post("/api/bookings/hold")
                         .param("eventId", "10")
                         .param("seatId", "1")
-                        .param("userId", "5")
                         .header("Authorization", userToken))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"));
@@ -114,7 +128,6 @@ class BookingMvcSecurityTest {
         when(bookingService.confirmBooking(1L, 5L)).thenReturn(booking);
 
         mockMvc.perform(post("/api/bookings/1/confirm")
-                        .param("userId", "5")
                         .header("Authorization", userToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
@@ -129,7 +142,6 @@ class BookingMvcSecurityTest {
         when(bookingService.cancelBooking(1L, 5L)).thenReturn(booking);
 
         mockMvc.perform(post("/api/bookings/1/cancel")
-                        .param("userId", "5")
                         .header("Authorization", userToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
@@ -142,5 +154,55 @@ class BookingMvcSecurityTest {
         mockMvc.perform(get("/api/bookings/user/5")
                         .header("Authorization", userToken))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void holdSeat_IgnoresUserIdInUrl_UsesIdFromToken() throws Exception {
+        BookingResponse booking = new BookingResponse(
+                1L, 10L, 5L, 1L, "A1", "Test Event",
+                BookingStatus.PENDING, LocalDateTime.now(), LocalDateTime.now()
+        );
+        when(bookingService.holdSeat(10L, 1L, 5L)).thenReturn(booking);
+
+        // Trying to act as user 99 has no effect: the token says user 5
+        mockMvc.perform(post("/api/bookings/hold")
+                        .param("eventId", "10")
+                        .param("seatId", "1")
+                        .param("userId", "99")
+                        .header("Authorization", userToken))
+                .andExpect(status().isCreated());
+
+        org.mockito.Mockito.verify(bookingService).holdSeat(10L, 1L, 5L);
+    }
+
+    @Test
+    void getUserBookings_ForAnotherUser_Returns403() throws Exception {
+        mockMvc.perform(get("/api/bookings/user/6")
+                        .header("Authorization", userToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getUserBookings_AdminForAnyUser_Returns200() throws Exception {
+        when(bookingService.getUserBookings(6L)).thenReturn(Collections.emptyList());
+
+        mockMvc.perform(get("/api/bookings/user/6")
+                        .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getMyBookings_WithoutToken_Returns401() throws Exception {
+        mockMvc.perform(get("/api/bookings/my"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void tokenWithoutUserIdClaim_Returns401() throws Exception {
+        String legacyToken = "Bearer " + jwtService.generateToken("user@stageflow.com", "USER", 3600000);
+
+        mockMvc.perform(get("/api/bookings/my")
+                        .header("Authorization", legacyToken))
+                .andExpect(status().isUnauthorized());
     }
 }

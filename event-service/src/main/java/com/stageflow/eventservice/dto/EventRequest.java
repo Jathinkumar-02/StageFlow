@@ -23,6 +23,15 @@ public class EventRequest {
     @Min(value = 1, message = "Capacity must be at least 1")
     private Integer capacity;
 
+    // Optional ticket price in INR (0 or empty = free). On update, null keeps the current price.
+    @jakarta.validation.constraints.DecimalMin(value = "0.0", message = "Price can't be negative")
+    @jakarta.validation.constraints.DecimalMax(value = "100000.0", message = "Price must be 100000 or less")
+    @jakarta.validation.constraints.Digits(integer = 6, fraction = 2, message = "Use at most 2 decimals")
+    private java.math.BigDecimal ticketPrice;
+
+    // Optional on update: UPCOMING, ONGOING, COMPLETED or CANCELLED. Ignored when null.
+    private com.stageflow.eventservice.entity.EventStatus status;
+
     public EventRequest() {
     }
 
@@ -64,5 +73,21 @@ public class EventRequest {
 
     public void setCapacity(Integer capacity) {
         this.capacity = capacity;
+    }
+
+    public com.stageflow.eventservice.entity.EventStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(com.stageflow.eventservice.entity.EventStatus status) {
+        this.status = status;
+    }
+
+    public java.math.BigDecimal getTicketPrice() {
+        return ticketPrice;
+    }
+
+    public void setTicketPrice(java.math.BigDecimal ticketPrice) {
+        this.ticketPrice = ticketPrice;
     }
 }

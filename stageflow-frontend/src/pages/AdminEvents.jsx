@@ -1,194 +1,161 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getEvents, deleteEvent } from "../services/eventService";
-import { generateEventSeats } from "../services/bookingService";
 import { getErrorMessage } from "../services/api";
-import Loader from "../components/Loader";
 import ErrorMessage from "../components/ErrorMessage";
-import { PlusCircle, Edit3, Trash2, Eye, Calendar, MapPin, Users, Search, Armchair } from "lucide-react";
+import { PageHeader, EmptyState, EventStatusBadge } from "../components/ui";
+import { fmtDay, fmtTime } from "../utils/format";
+import { Plus, Pencil, Trash2, ExternalLink, Search, CalendarDays, CheckCircle2 } from "lucide-react";
+
+const FILTERS = ["ALL", "UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"];
+
+const FillBar = ({ e }) => {
+  const sold = (e.capacity || 0) - (e.availableSeats ?? 0);
+  const pct = e.capacity ? Math.round((sold / e.capacity) * 100) : 0;
+  return (
+    <div className="min-w-[7rem]">
+      <div className="text-xs text-muted tabular-nums mb-1">{sold}/{e.capacity} sold</div>
+      <div className="h-2 rounded-full bg-surface-2 overflow-hidden">
+        <div className="h-full bg-accent rounded-full" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+};
+
+const Actions = ({ e, onDelete }) => (
+  <div className="flex items-center gap-1 justify-end">
+    <Link to={`/events/${e.id}`} className="icon-btn" aria-label={`View ${e.name}`} title="View public page"><ExternalLink className="w-4 h-4" /></Link>
+    <Link to={`/admin/events/edit/${e.id}`} className="icon-btn" aria-label={`Edit ${e.name}`} title="Edit"><Pencil className="w-4 h-4" /></Link>
+    <button onClick={() => onDelete(e)} className="icon-btn hover:!text-danger" aria-label={`Delete ${e.name}`} title="Delete"><Trash2 className="w-4 h-4" /></button>
+  </div>
+);
 
 const AdminEvents = () => {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [actionMessage, setActionMessage] = useState("");
-  const [generatingId, setGeneratingId] = useState(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("ALL");
+  const [notice, setNotice] = useState("");
 
-  const fetchEventsList = async () => {
+  const load = async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await getEvents();
       setEvents(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error("Failed to fetch admin events", err);
-      setError(getErrorMessage(err, "Unable to load events management table."));
+      setError(getErrorMessage(err, "We couldn't load your events."));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchEventsList();
+    load();
   }, []);
 
-  const handleGenerateSeats = async (id, name) => {
-    setGeneratingId(id);
-    setActionMessage("");
+  const handleDelete = async (e) => {
+    const sold = (e.capacity || 0) - (e.availableSeats ?? 0);
+    const warn = sold > 0 ? `\n\n${sold} seat(s) are booked or on hold for this event.` : "";
+    if (!window.confirm(`Delete "${e.name}"? This can't be undone.${warn}`)) return;
     try {
-      await generateEventSeats(id);
-      setActionMessage(`Seats generated successfully for "${name}" (ID #${id}).`);
-      fetchEventsList();
+      await deleteEvent(e.id);
+      setNotice(`"${e.name}" was deleted.`);
+      load();
     } catch (err) {
-      console.error("Generate seats failed", err);
-      alert(getErrorMessage(err, "Failed to generate seats."));
-    } finally {
-      setGeneratingId(null);
+      alert(getErrorMessage(err, "Couldn't delete the event."));
     }
   };
 
-  const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete this event?\n\n"${name}"`)) {
-      return;
-    }
-
-    try {
-      await deleteEvent(id);
-      setActionMessage(`Event "${name}" deleted successfully.`);
-      fetchEventsList();
-    } catch (err) {
-      console.error("Delete event failed", err);
-      alert(getErrorMessage(err, "Failed to delete event."));
-    }
-  };
-
-  const filteredEvents = events.filter(
-    (e) =>
-      e.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.venue?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return events
+      .filter((e) => (filter === "ALL" || e.status === filter) && (!q || [e.name, e.venue].some((f) => f?.toLowerCase().includes(q))))
+      .sort((a, b) => new Date(a.eventDate || 0) - new Date(b.eventDate || 0));
+  }, [events, query, filter]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-100">Manage Events</h1>
-          <p className="text-slate-400 text-sm mt-1">Add, edit, or remove events from the StageFlow registry</p>
-        </div>
+    <div className="page">
+      <PageHeader
+        eyebrow="Admin"
+        title="Events"
+        description="Create, edit and remove events. Seats are generated from each event's capacity."
+        actions={<Link to="/admin/events/create" className="btn btn-primary"><Plus className="w-4 h-4" /> New event</Link>}
+      />
 
-        <Link
-          to="/admin/events/create"
-          className="gradient-btn px-5 py-2.5 rounded-xl font-semibold text-xs inline-flex items-center space-x-2 self-start sm:self-auto"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Create New Event</span>
-        </Link>
+      {notice && <div className="alert alert-success mb-5" role="status"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> {notice}</div>}
+
+      <div className="flex flex-col md:flex-row gap-3 mb-5">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-faint absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <label htmlFor="admin-event-search" className="sr-only">Search events</label>
+          <input id="admin-event-search" type="search" className="input pl-10" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or venue" />
+        </div>
+        <label htmlFor="admin-event-status" className="sr-only">Status</label>
+        <select id="admin-event-status" className="input md:w-48" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          {FILTERS.map((f) => <option key={f} value={f}>{f === "ALL" ? "All statuses" : f.charAt(0) + f.slice(1).toLowerCase()}</option>)}
+        </select>
       </div>
 
-      {actionMessage && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-400">
-          {actionMessage}
-        </div>
-      )}
-
-      {/* Search Input */}
-      <div className="glass-card p-4 rounded-2xl flex items-center space-x-3 max-w-md">
-        <Search className="w-4 h-4 text-slate-400" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Filter admin events by title or venue..."
-          className="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
-        />
-      </div>
-
-      {/* Table / List View */}
       {loading ? (
-        <Loader message="Loading events registry..." />
+        <div className="card h-72 animate-pulse" aria-hidden="true" />
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchEventsList} />
-      ) : filteredEvents.length > 0 ? (
-        <div className="glass-card rounded-2xl overflow-hidden border-slate-800">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-900/80 text-xs font-mono uppercase text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="px-6 py-4">ID</th>
-                  <th className="px-6 py-4">Event Name</th>
-                  <th className="px-6 py-4">Venue</th>
-                  <th className="px-6 py-4">Date</th>
-                  <th className="px-6 py-4">Capacity</th>
-                  <th className="px-6 py-4">Available</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4 text-right">Actions</th>
-                </tr>
+        <ErrorMessage message={error} onRetry={load} />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon={CalendarDays}
+          title={events.length ? "No events match" : "No events yet"}
+          body={events.length ? "Try a different search or status." : "Create your first event and its seat map is generated automatically."}
+          action={<Link to="/admin/events/create" className="btn btn-primary"><Plus className="w-4 h-4" /> New event</Link>}
+        />
+      ) : (
+        <>
+          {/* Table on larger screens */}
+          <div className="card overflow-hidden hidden md:block">
+            <table className="table">
+              <thead>
+                <tr><th>Event</th><th>When</th><th>Status</th><th>Sales</th><th className="text-right"><span className="sr-only">Actions</span></th></tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredEvents.map((evt) => (
-                  <tr key={evt.id} className="hover:bg-slate-900/40 transition-colors">
-                    <td className="px-6 py-4 font-mono text-xs text-slate-400">#{evt.id}</td>
-                    <td className="px-6 py-4 font-semibold text-slate-100">{evt.name}</td>
-                    <td className="px-6 py-4 text-xs text-slate-300">{evt.venue}</td>
-                    <td className="px-6 py-4 text-xs text-slate-300">
-                      {evt.eventDate ? new Date(evt.eventDate).toLocaleDateString() : "TBD"}
+              <tbody>
+                {visible.map((e) => (
+                  <tr key={e.id}>
+                    <td className="max-w-xs">
+                      <div className="font-semibold truncate">{e.name}</div>
+                      <div className="text-xs text-muted truncate">{e.venue}</div>
                     </td>
-                    <td className="px-6 py-4 font-mono text-xs text-slate-200">{evt.capacity}</td>
-                    <td className="px-6 py-4 font-mono text-xs font-semibold text-emerald-400">
-                      {evt.availableSeats ?? evt.capacity}
+                    <td className="whitespace-nowrap">
+                      <div>{fmtDay(e.eventDate)}</div>
+                      <div className="text-xs text-muted">{fmtTime(e.eventDate)}</div>
                     </td>
-                    <td className="px-6 py-4">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-                        {evt.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right space-x-2">
-                      <button
-                        onClick={() => handleGenerateSeats(evt.id, evt.name)}
-                        disabled={generatingId === evt.id}
-                        className="p-1.5 inline-flex items-center text-slate-400 hover:text-emerald-400 transition-colors disabled:opacity-50"
-                        title="Generate Seats (Admin)"
-                      >
-                        <Armchair className={`w-4 h-4 ${generatingId === evt.id ? "animate-spin text-emerald-400" : ""}`} />
-                      </button>
-                      <Link
-                        to={`/events/${evt.id}`}
-                        className="p-1.5 inline-flex items-center text-slate-400 hover:text-indigo-400 transition-colors"
-                        title="View Public Event Page"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </Link>
-                      <Link
-                        to={`/admin/events/edit/${evt.id}`}
-                        className="p-1.5 inline-flex items-center text-slate-400 hover:text-amber-400 transition-colors"
-                        title="Edit Event"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </Link>
-                      <button
-                        onClick={() => handleDelete(evt.id, evt.name)}
-                        className="p-1.5 inline-flex items-center text-slate-400 hover:text-rose-400 transition-colors"
-                        title="Delete Event"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
+                    <td><EventStatusBadge status={e.status} eventDate={e.eventDate} /></td>
+                    <td><FillBar e={e} /></td>
+                    <td><Actions e={e} onDelete={handleDelete} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-      ) : (
-        <div className="glass-card p-12 text-center rounded-2xl max-w-md mx-auto space-y-3">
-          <Calendar className="w-12 h-12 text-slate-500 mx-auto" />
-          <h3 className="text-lg font-bold text-slate-200">No Events Found</h3>
-          <p className="text-slate-400 text-xs">No events registered yet or matching filter.</p>
-          <Link to="/admin/events/create" className="gradient-btn inline-block px-4 py-2 rounded-xl text-xs font-semibold">
-            Create First Event
-          </Link>
-        </div>
+
+          {/* Cards on phones */}
+          <ul className="md:hidden space-y-3">
+            {visible.map((e) => (
+              <li key={e.id} className="card-flat p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold">{e.name}</div>
+                    <div className="text-xs text-muted">{fmtDay(e.eventDate)} · {fmtTime(e.eventDate)} · {e.venue}</div>
+                  </div>
+                  <EventStatusBadge status={e.status} eventDate={e.eventDate} />
+                </div>
+                <div className="flex items-end justify-between gap-3">
+                  <FillBar e={e} />
+                  <Actions e={e} onDelete={handleDelete} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

@@ -41,18 +41,80 @@ class BookingServiceTest {
     @InjectMocks
     private BookingService bookingService;
 
+    private static EventResponse eventWithCapacity(int capacity) {
+        EventResponse event = new EventResponse();
+        event.setCapacity(capacity);
+        event.setName("Auto Seat Event");
+        return event;
+    }
+
+    private static Seat seat(long id, Long eventId, String label, SeatStatus status) {
+        Seat s = new Seat();
+        org.springframework.test.util.ReflectionTestUtils.setField(s, "id", id);
+        s.setEventId(eventId);
+        s.setSeatNumber(label);
+        s.setStatus(status);
+        return s;
+    }
+
     @Test
-    void getSeatsByEvent_WhenNoSeatsExist_ReturnsEmptyListWithoutGeneratingSeats() {
+    void seatLabel_TenPerRow_ThenDoubleLetterRows() {
+        assertEquals("A1", BookingService.seatLabel(0));
+        assertEquals("A10", BookingService.seatLabel(9));
+        assertEquals("B1", BookingService.seatLabel(10));
+        assertEquals("Z10", BookingService.seatLabel(259));
+        assertEquals("AA1", BookingService.seatLabel(260));
+    }
+
+    @Test
+    void getSeatsByEvent_NewEvent_CreatesSeatsAutomaticallyFromCapacity() {
         Long eventId = 99L;
-        when(seatRepository.findByEventId(eventId)).thenReturn(Collections.emptyList());
+        when(eventServiceClient.getEvent(eventId)).thenReturn(eventWithCapacity(12));
+        when(seatRepository.findByEventIdOrderByIdAsc(eventId))
+                .thenReturn(Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
 
-        List<SeatResponse> result = bookingService.getSeatsByEvent(eventId);
+        bookingService.getSeatsByEvent(eventId);
 
-        assertNotNull(result);
-        assertTrue(result.isEmpty());
-        // Verify that eventServiceClient was NEVER called to generate seats
-        verify(eventServiceClient, never()).getEvent(anyLong());
-        verify(seatRepository, never()).save(any());
+        verify(seatRepository).lockEventSeats(eventId);
+        // All seats created in one INSERT statement
+        verify(seatRepository).insertAvailableSeats(eventId, "A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,B1,B2");
+    }
+
+    @Test
+    void getSeatsByEvent_SeatsAlreadyMatchCapacity_CreatesNothing() {
+        Long eventId = 5L;
+        List<Seat> existing = List.of(seat(1, eventId, "A1", SeatStatus.AVAILABLE), seat(2, eventId, "A2", SeatStatus.BOOKED));
+        when(eventServiceClient.getEvent(eventId)).thenReturn(eventWithCapacity(2));
+        when(seatRepository.findByEventIdOrderByIdAsc(eventId)).thenReturn(existing);
+
+        assertEquals(2, bookingService.getSeatsByEvent(eventId).size());
+        verify(seatRepository, never()).lockEventSeats(anyLong());
+        verify(seatRepository, never()).insertAvailableSeats(anyLong(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getSeatsByEvent_CapacityLowered_RemovesOnlyFreeSeatsFromTheBack() {
+        Long eventId = 6L;
+        Seat a1 = seat(1, eventId, "A1", SeatStatus.AVAILABLE);
+        Seat a2 = seat(2, eventId, "A2", SeatStatus.AVAILABLE);
+        Seat a3 = seat(3, eventId, "A3", SeatStatus.BOOKED);  // last seat is booked: must stay
+        List<Seat> existing = List.of(a1, a2, a3);
+        when(eventServiceClient.getEvent(eventId)).thenReturn(eventWithCapacity(2));
+        when(seatRepository.findByEventIdOrderByIdAsc(eventId)).thenReturn(existing, existing, List.of(a1, a3));
+
+        bookingService.getSeatsByEvent(eventId);
+
+        org.mockito.ArgumentCaptor<List<Seat>> captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(seatRepository).deleteAllInBatch(captor.capture());
+        assertEquals(List.of(a2), captor.getValue());
+    }
+
+    @Test
+    void getSeatsByEvent_EventDeleted_ReturnsEmptyList() {
+        when(eventServiceClient.getEvent(7L)).thenThrow(org.mockito.Mockito.mock(feign.FeignException.NotFound.class));
+
+        assertTrue(bookingService.getSeatsByEvent(7L).isEmpty());
     }
 
     /**
@@ -160,5 +222,64 @@ class BookingServiceTest {
 
         verify(seatRepository, never()).findWithLockById(anyLong());
         verify(eventServiceClient, never()).releaseCapacity(anyLong());
+    }
+
+    private static Seat expiredHeldSeat(Long id, Long eventId) {
+        Seat seat = new Seat();
+        org.springframework.test.util.ReflectionTestUtils.setField(seat, "id", id);
+        seat.setEventId(eventId);
+        seat.setSeatNumber("A1");
+        seat.setStatus(SeatStatus.HELD);
+        seat.setHeldByUserId(100L);
+        seat.setHoldExpiresAt(java.time.LocalDateTime.now().minusMinutes(1));
+        return seat;
+    }
+
+    @Test
+    void expireHolds_ExpiredSeat_ReleasesCapacityOnce() {
+        Seat listed = expiredHeldSeat(1L, 10L);
+        Seat locked = expiredHeldSeat(1L, 10L);
+        when(seatRepository.findByStatus(SeatStatus.HELD)).thenReturn(java.util.List.of(listed));
+        when(seatRepository.findWithLockById(1L)).thenReturn(Optional.of(locked));
+        when(bookingRepository.findBySeatIdAndStatus(1L, BookingStatus.PENDING)).thenReturn(Optional.empty());
+
+        bookingService.expireHolds();
+
+        assertEquals(SeatStatus.AVAILABLE, locked.getStatus());
+        verify(eventServiceClient, times(1)).releaseCapacity(10L);
+    }
+
+    @Test
+    void expireHolds_SeatAlreadyExpiredByAnotherInstance_DoesNotReleaseAgain() {
+        // The unlocked list still says HELD, but by the time we hold the row lock
+        // another booking-service instance has already freed the seat.
+        Seat listed = expiredHeldSeat(1L, 10L);
+        Seat locked = expiredHeldSeat(1L, 10L);
+        locked.setStatus(SeatStatus.AVAILABLE);
+        locked.setHoldExpiresAt(null);
+        when(seatRepository.findByStatus(SeatStatus.HELD)).thenReturn(java.util.List.of(listed));
+        when(seatRepository.findWithLockById(1L)).thenReturn(Optional.of(locked));
+
+        bookingService.expireHolds();
+
+        verify(eventServiceClient, never()).releaseCapacity(anyLong());
+        verify(seatRepository, never()).save(any(Seat.class));
+    }
+
+    @Test
+    void confirmBooking_PaidEvent_RequiresPayment() {
+        Booking booking = new Booking();
+        booking.setUserId(5L);
+        booking.setEventId(10L);
+        booking.setSeatId(1L);
+        booking.setStatus(BookingStatus.PENDING);
+        EventResponse paid = new EventResponse();
+        paid.setTicketPrice(new java.math.BigDecimal("199"));
+        when(bookingRepository.findById(3L)).thenReturn(Optional.of(booking));
+        when(eventServiceClient.getEvent(10L)).thenReturn(paid);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> bookingService.confirmBooking(3L, 5L));
+        assertTrue(ex.getMessage().startsWith("Payment required"));
+        verify(seatRepository, never()).findWithLockById(anyLong());
     }
 }

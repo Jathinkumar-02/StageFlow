@@ -85,4 +85,40 @@ class UserControllerSecurityTest {
         assertEquals("admin@example.com", response.getBody().get(1).getEmail());
         assertEquals(Role.ADMIN, response.getBody().get(1).getRole());
     }
+
+    @Test
+    void adminOnlyEndpoints_HavePreAuthorizeAdmin() throws NoSuchMethodException {
+        Method[] adminMethods = {
+                UserController.class.getMethod("getAllUsers"),
+                UserController.class.getMethod("updateUser", Long.class,
+                        com.stageflow.userservice.dto.AdminUpdateUserRequest.class, Authentication.class),
+                UserController.class.getMethod("deleteUser", Long.class, Authentication.class)
+        };
+        for (Method m : adminMethods) {
+            PreAuthorize preAuthorize = m.getAnnotation(PreAuthorize.class);
+            assertNotNull(preAuthorize, m.getName() + " must be admin-only");
+            assertEquals("hasRole('ADMIN')", preAuthorize.value());
+        }
+    }
+
+    @Test
+    void getUser_OtherUsersProfileAsNonAdmin_IsDenied() {
+        when(userService.findById(1L)).thenReturn(sampleAdmin);
+        when(authentication.getName()).thenReturn("surya@example.com");
+        doReturn(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")))
+                .when(authentication).getAuthorities();
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                () -> userController.getUser(1L, authentication));
+    }
+
+    @Test
+    void getUser_OwnProfile_IsAllowed() {
+        when(userService.findById(3L)).thenReturn(sampleUser);
+        when(authentication.getName()).thenReturn("surya@example.com");
+        doReturn(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")))
+                .when(authentication).getAuthorities();
+
+        assertEquals(3L, userController.getUser(3L, authentication).getBody().getId());
+    }
 }

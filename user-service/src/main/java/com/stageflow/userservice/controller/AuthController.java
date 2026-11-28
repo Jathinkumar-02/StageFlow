@@ -13,7 +13,6 @@ import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,16 +20,13 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final UserService userService;
-    private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
     public AuthController(
             UserService userService,
-            PasswordEncoder passwordEncoder,
             JwtService jwtService) {
 
         this.userService = userService;
-        this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
     }
 
@@ -47,11 +43,9 @@ public class AuthController {
         user.setName(request.getName());
         user.setEmail(request.getEmail());
         user.setPassword(request.getPassword());
-        if (request.getRole() != null && "ADMIN".equalsIgnoreCase(request.getRole().trim())) {
-            user.setRole(Role.ADMIN);
-        } else {
-            user.setRole(Role.USER);
-        }
+        // Public registration never grants ADMIN, whatever the request body says.
+        // Admins are promoted via PUT /api/users/{id} (by another admin) or in the database.
+        user.setRole(Role.USER);
 
         User createdUser = userService.createUser(user);
 
@@ -61,21 +55,17 @@ public class AuthController {
     }
 
     // =========================
-    // LOGIN
+    // LOGIN -> issues a signed JWT
     // =========================
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody LoginRequest request) {
 
-        User user = userService.findByEmail(request.getEmail());
-
-        if (!passwordEncoder.matches(
-                request.getPassword(),
-                user.getPassword())) {
-
-            throw new RuntimeException("Invalid email or password");
-        }
+        User user = userService.authenticate(
+                request.getEmail(),
+                request.getPassword()
+        );
 
         String token = jwtService.generateToken(
                 user.getEmail(),

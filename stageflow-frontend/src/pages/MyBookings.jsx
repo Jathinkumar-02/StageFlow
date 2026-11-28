@@ -1,135 +1,108 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
 import { getUserBookings, cancelBooking } from "../services/bookingService";
 import { getErrorMessage } from "../services/api";
 import BookingCard from "../components/BookingCard";
-import Loader from "../components/Loader";
 import ErrorMessage from "../components/ErrorMessage";
-import { Ticket, ArrowRight } from "lucide-react";
+import { EmptyState, PageHeader } from "../components/ui";
+import { Ticket, Search, CheckCircle2 } from "lucide-react";
 
-const STATUS_TABS = ["All", "CONFIRMED", "PENDING", "CANCELLED", "EXPIRED"];
+const TABS = [
+  { key: "active", label: "Active", match: (b) => b.status === "CONFIRMED" || b.status === "PENDING" },
+  { key: "past", label: "Cancelled and expired", match: (b) => b.status === "CANCELLED" || b.status === "EXPIRED" },
+  { key: "all", label: "All", match: () => true },
+];
 
 const MyBookings = () => {
-  const { user } = useAuth();
-  const userId = user?.id || user?.userId;
-
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedFilter, setSelectedFilter] = useState("All");
-  const [actionMessage, setActionMessage] = useState("");
+  const [tab, setTab] = useState("active");
+  const [notice, setNotice] = useState("");
 
-  const fetchBookings = async () => {
-    if (!userId) {
-      setBookings([]);
-      setLoading(false);
-      return;
-    }
-
+  const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await getUserBookings(userId);
+      const data = await getUserBookings();
       setBookings(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error("Failed to load user bookings", err);
-      setError(getErrorMessage(err, "Unable to retrieve your bookings."));
+      setError(getErrorMessage(err, "We couldn't load your tickets."));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchBookings();
-  }, [userId]);
+    load();
+  }, []);
 
-  const handleCancelBooking = async (bookingId) => {
-    if (!window.confirm("Are you sure you want to cancel this booking?")) return;
-    if (!userId) {
-      alert("User account identifier missing. Please log in again.");
-      return;
-    }
-
+  const handleCancel = async (bookingId) => {
+    if (!window.confirm("Cancel this booking? Your seat will be released.")) return;
     try {
-      await cancelBooking(bookingId, userId);
-      setActionMessage(`Booking #${bookingId} cancelled successfully.`);
-      fetchBookings();
+      await cancelBooking(bookingId);
+      setNotice(`Booking #${bookingId} cancelled. The seat is free for others now.`);
+      load();
     } catch (err) {
-      console.error("Cancel booking error", err);
-      alert(getErrorMessage(err, "Failed to cancel booking."));
+      alert(getErrorMessage(err, "Couldn't cancel the booking. Try again."));
     }
   };
 
-  const filteredBookings = bookings.filter((b) => {
-    if (selectedFilter === "All") return true;
-    return b.status?.toUpperCase() === selectedFilter;
-  });
+  const sorted = useMemo(() => [...bookings].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)), [bookings]);
+  const current = TABS.find((t) => t.key === tab);
+  const visible = sorted.filter(current.match);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      {/* Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-100">My Bookings</h1>
-          <p className="text-slate-400 text-sm mt-1">View and manage all your event seat reservations</p>
-        </div>
+    <div className="page">
+      <PageHeader
+        eyebrow="Your account"
+        title="My tickets"
+        description="Open a confirmed booking to show its QR code at the entrance."
+        actions={<Link to="/events" className="btn btn-primary"><Search className="w-4 h-4" /> Find events</Link>}
+      />
 
-        <Link to="/events" className="gradient-btn px-5 py-2.5 rounded-xl font-semibold text-xs inline-flex items-center space-x-1.5 self-start sm:self-auto">
-          <span>Book New Seat</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
-
-      {actionMessage && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-400">
-          {actionMessage}
+      {notice && (
+        <div className="alert alert-success mb-6" role="status">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> {notice}
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="glass-card p-2.5 rounded-2xl flex items-center space-x-2 overflow-x-auto">
-        {STATUS_TABS.map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setSelectedFilter(tab)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-              selectedFilter === tab
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/80"
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
+      <div role="tablist" aria-label="Filter tickets" className="flex gap-1 p-1 mb-6 rounded-[var(--radius)] bg-surface-2 w-fit max-w-full overflow-x-auto">
+        {TABS.map((t) => {
+          const count = sorted.filter(t.match).length;
+          return (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={`px-3 py-1.5 rounded-[calc(var(--radius)-3px)] text-sm font-semibold whitespace-nowrap border-[length:var(--border-w)] ${
+                tab === t.key ? "bg-surface text-fg border-line" : "text-muted hover:text-fg border-transparent"
+              }`}
+            >
+              {t.label} <span className="text-faint tabular-nums">{count}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Bookings List */}
       {loading ? (
-        <Loader message="Loading your bookings..." />
+        <div className="grid gap-5 md:grid-cols-2" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="card h-40 animate-pulse" />)}
+        </div>
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchBookings} />
-      ) : filteredBookings.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredBookings.map((booking) => (
-            <BookingCard key={booking.id} booking={booking} onCancel={handleCancelBooking} />
-          ))}
+        <ErrorMessage message={error} onRetry={load} />
+      ) : visible.length > 0 ? (
+        <div className="grid gap-5 md:grid-cols-2">
+          {visible.map((b) => <BookingCard key={b.id} booking={b} onCancel={handleCancel} />)}
         </div>
       ) : (
-        <div className="glass-card p-12 text-center rounded-2xl max-w-md mx-auto space-y-4">
-          <Ticket className="w-12 h-12 text-slate-500 mx-auto" />
-          <h3 className="text-lg font-bold text-slate-200">
-            {selectedFilter === "All" ? "No Bookings Found" : `No ${selectedFilter} Bookings`}
-          </h3>
-          <p className="text-slate-400 text-xs">
-            {selectedFilter === "All"
-              ? "You haven't booked any events yet. Browse our catalog to reserve seats."
-              : `You currently have no bookings matching status ${selectedFilter}.`}
-          </p>
-          <Link to="/events" className="inline-block gradient-btn px-5 py-2.5 rounded-xl text-xs font-semibold">
-            Explore Events
-          </Link>
-        </div>
+        <EmptyState
+          icon={Ticket}
+          title={tab === "active" ? "No active tickets" : "Nothing here"}
+          body={tab === "active" ? "When you book a seat, your ticket shows up here." : "Cancelled and expired bookings will be listed here."}
+          action={<Link to="/events" className="btn btn-primary">Browse events</Link>}
+        />
       )}
     </div>
   );

@@ -36,6 +36,12 @@ public class JwtService {
         return extractAllClaims(token).get("role", String.class);
     }
 
+    /** The numeric user id that user-service puts in the "userId" claim at login. */
+    public Long extractUserId(String token) {
+        Object value = extractAllClaims(token).get("userId");
+        return value instanceof Number n ? n.longValue() : null;
+    }
+
     public boolean isTokenValid(String token) {
         try {
             Claims claims = extractAllClaims(token);
@@ -46,11 +52,17 @@ public class JwtService {
         }
     }
 
+    // Token generation lives in user-service; these helpers exist for tests.
     public String generateToken(String email, String role, long expirationMs) {
+        return generateToken(email, role, null, expirationMs);
+    }
+
+    public String generateToken(String email, String role, Long userId, long expirationMs) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(email)
                 .claim("role", role)
+                .claim("userId", userId)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expirationMs))
                 .signWith(secretKey)

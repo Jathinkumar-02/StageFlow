@@ -2,19 +2,23 @@ import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getEvent } from "../services/eventService";
-import { holdSeat, confirmBooking, cancelBooking, getEventSeats, generateEventSeats } from "../services/bookingService";
+import { holdSeat, confirmBooking, cancelBooking, getEventSeats } from "../services/bookingService";
+import { pickBestSeat } from "../utils/seats";
 import { getErrorMessage } from "../services/api";
 import SeatSelector from "../components/SeatSelector";
 import Loader from "../components/Loader";
 import ErrorMessage from "../components/ErrorMessage";
-import { Calendar, MapPin, Users, ArrowLeft, Clock, AlertCircle, Shield, Sparkles, LogIn } from "lucide-react";
+import Checkout from "../components/Checkout";
+import { CalendarDays, CalendarX, MapPin, Wallet, ArrowLeft, ArrowRight, Clock, AlertCircle, Shield, LogIn, Wand2, Check, Pencil, Ticket } from "lucide-react";
+import { EmptyState, EventStatusBadge } from "../components/ui";
+import { fmtDay, fmtTime } from "../utils/format";
+import { availability, fmtPrice, isPaid } from "../utils/format";
 
 const EventDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAuthenticated, isAdmin } = useAuth();
-  const userId = user?.id || user?.userId;
+  const { isAuthenticated, isAdmin } = useAuth();
 
   const [event, setEvent] = useState(null);
   const [seats, setSeats] = useState([]);
@@ -27,9 +31,6 @@ const EventDetails = () => {
   const [holdSecondsLeft, setHoldSecondsLeft] = useState(300);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState(null);
-
-  const [generateLoading, setGenerateLoading] = useState(false);
-  const [adminMessage, setAdminMessage] = useState(null);
 
   const fetchEventAndSeats = async (silent = false) => {
     if (!silent) {
@@ -73,7 +74,7 @@ const EventDetails = () => {
           setBookingStep("SELECT");
           setCurrentBooking(null);
           setSelectedSeat(null);
-          setActionError("Your 5-minute seat hold has expired. Please choose a seat to hold again.");
+          setActionError("Your 5-minute hold ran out. Pick a seat again.");
           fetchEventAndSeats(true);
           return 0;
         }
@@ -84,19 +85,14 @@ const EventDetails = () => {
     return () => clearInterval(timer);
   }, [bookingStep, currentBooking]);
 
-  const handleGenerateSeats = async () => {
-    setGenerateLoading(true);
-    setAdminMessage(null);
-    setActionError(null);
-    try {
-      await generateEventSeats(id);
-      setAdminMessage("Seats successfully generated for this event!");
-      await fetchEventAndSeats(true);
-    } catch (err) {
-      console.error("Seat generation failed", err);
-      setActionError(getErrorMessage(err, "Failed to generate seats."));
-    } finally {
-      setGenerateLoading(false);
+  // Automatic seat allocation for the user: best free seat (front rows, near the centre)
+  const handlePickBestSeat = () => {
+    const best = pickBestSeat(seats);
+    if (best) {
+      setSelectedSeat(best.id);
+      setActionError(null);
+    } else {
+      setActionError("There are no free seats left.");
     }
   };
 
@@ -106,17 +102,12 @@ const EventDetails = () => {
       return;
     }
 
-    if (!userId) {
-      setActionError("Your user account ID is missing. Please log in again.");
-      return;
-    }
-
     if (!selectedSeat || actionLoading) return;
     setActionLoading(true);
     setActionError(null);
 
     try {
-      const res = await holdSeat(id, selectedSeat, userId);
+      const res = await holdSeat(id, selectedSeat);
       setCurrentBooking(res);
       setHoldSecondsLeft(300); // 5-minute standard hold window
       setBookingStep("HOLD");
@@ -124,7 +115,7 @@ const EventDetails = () => {
       fetchEventAndSeats(true);
     } catch (err) {
       console.error("Hold seat error", err);
-      setActionError(getErrorMessage(err, "Failed to hold seat. The seat may already be taken or unavailable."));
+      setActionError(getErrorMessage(err, "Someone just took that seat. Pick another one."));
       // Immediately refresh seats so the grid updates state in case another user took it
       fetchEventAndSeats(true);
     } finally {
@@ -134,16 +125,13 @@ const EventDetails = () => {
 
   const handleConfirmBooking = async () => {
     if (!currentBooking || actionLoading) return;
-    if (!userId) {
-      setActionError("Your user account ID is missing. Please log in again.");
-      return;
-    }
 
     setActionLoading(true);
     setActionError(null);
 
     try {
-      await confirmBooking(currentBooking.id, userId);
+      // The confirmed booking carries the signed QR ticket; the ticket page shows it
+      await confirmBooking(currentBooking.id);
       navigate(`/booking/${currentBooking.id}`);
     } catch (err) {
       console.error("Confirm booking error", err);
@@ -166,9 +154,9 @@ const EventDetails = () => {
   };
 
   const handleCancelHold = async () => {
-    if (currentBooking && userId) {
+    if (currentBooking) {
       try {
-        await cancelBooking(currentBooking.id, userId);
+        await cancelBooking(currentBooking.id);
       } catch (err) {
         console.warn("Cancel hold error", err);
       }
@@ -179,235 +167,188 @@ const EventDetails = () => {
     fetchEventAndSeats(true);
   };
 
-  if (loading) return <Loader message="Loading event details & seats..." />;
-  if (error || !event) return <ErrorMessage message={error || "Event not found."} onRetry={() => fetchEventAndSeats(false)} />;
+  if (loading) return <Loader message="Loading event and seat map…" />;
+  if (error || !event) return <ErrorMessage message={error || "This event doesn't exist."} onRetry={() => fetchEventAndSeats(false)} />;
 
   const isSoldOut = event.availableSeats === 0;
-  const isBookingDisabled = event.status !== "UPCOMING" || isSoldOut;
-
+  const hasEnded = event.status === "COMPLETED" || (event.eventDate && new Date(event.eventDate) < new Date());
+  const isBookingDisabled = event.status !== "UPCOMING" || isSoldOut || hasEnded;
   const selectedSeatObj = seats.find((s) => s.id === selectedSeat);
-  const displaySeatLabel = selectedSeatObj ? selectedSeatObj.seatNumber : (selectedSeat ? `Seat #${selectedSeat}` : "N/A");
+  const seatLabel = selectedSeatObj ? selectedSeatObj.seatNumber : null;
+  const avail = availability(event.availableSeats ?? 0, event.capacity ?? 0);
+  const mins = Math.floor(holdSecondsLeft / 60);
+  const secs = (holdSecondsLeft % 60).toString().padStart(2, "0");
+  const step = bookingStep === "HOLD" ? 2 : selectedSeat ? 1 : 0;
+  const paid = isPaid(event.ticketPrice);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-      {/* Back link */}
-      <Link to="/events" className="inline-flex items-center space-x-2 text-sm text-slate-400 hover:text-white transition-colors">
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Events Catalog</span>
+    <div className="page">
+      <Link to="/events" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg mb-6">
+        <ArrowLeft className="w-4 h-4" /> All events
       </Link>
 
-      {/* Admin Quick Action Banner (Shown ONLY to ADMIN) */}
-      {isAdmin && (
-        <div className="glass-card border-indigo-500/30 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-              <Shield className="w-5 h-5" />
-            </div>
+      {/* Event header */}
+      <header className="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end pb-8 mb-8 border-b-[length:var(--border-w)] border-line">
+        <div className="space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <EventStatusBadge status={event.status} eventDate={event.eventDate} />
+            {event.status === "UPCOMING" && <span className={`badge ${avail.cls}`}>{avail.text}</span>}
+          </div>
+          <h1 className="display text-4xl sm:text-5xl break-words">{event.name}</h1>
+          {event.description && <p className="text-muted max-w-3xl">{event.description}</p>}
+        </div>
+        <dl className="grid grid-cols-2 lg:grid-cols-1 gap-4 lg:min-w-[16rem]">
+          <div className="flex gap-3">
+            <CalendarDays className="w-5 h-5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <span className="text-xs font-mono text-indigo-400 font-bold uppercase tracking-widest block">
-                Administrator Actions
-              </span>
-              <p className="text-xs text-slate-300">
-                {seats.length === 0
-                  ? "Seats have not been generated yet for this event."
-                  : `${seats.length} total seats generated in database.`}
-              </p>
+              <dt className="eyebrow">When</dt>
+              <dd className="font-semibold">{fmtDay(event.eventDate)}</dd>
+              <dd className="text-sm text-muted">{fmtTime(event.eventDate)}</dd>
             </div>
           </div>
+          <div className="flex gap-3">
+            <MapPin className="w-5 h-5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0">
+              <dt className="eyebrow">Where</dt>
+              <dd className="font-semibold break-words">{event.venue || "Venue TBA"}</dd>
+              <dd className="text-sm text-muted tabular-nums">{event.capacity} seats</dd>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <Wallet className="w-5 h-5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <dt className="eyebrow">Ticket</dt>
+              <dd className="font-semibold tabular-nums">{fmtPrice(event.ticketPrice)}</dd>
+              <dd className="text-sm text-muted">{paid ? "Per seat" : "No payment needed"}</dd>
+            </div>
+          </div>
+        </dl>
+      </header>
 
-          <button
-            onClick={handleGenerateSeats}
-            disabled={generateLoading}
-            className="gradient-btn px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center space-x-2 shrink-0"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{generateLoading ? "Generating Seats..." : seats.length === 0 ? "Generate Seats" : "Regenerate Seats"}</span>
-          </button>
+      {isAdmin && (
+        <div className="alert bg-surface-2 text-fg mb-6 items-center justify-between flex-wrap">
+          <span className="flex items-center gap-2 text-sm">
+            <Shield className="w-4 h-4 text-accent shrink-0" />
+            Seats are laid out automatically from the capacity ({seats.length} seats). Change the capacity and the map updates.
+          </span>
+          <Link to={`/admin/events/edit/${event.id}`} className="btn btn-secondary btn-sm">
+            <Pencil className="w-4 h-4" /> Edit event
+          </Link>
         </div>
       )}
 
-      {adminMessage && (
-        <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-400">
-          {adminMessage}
-        </div>
-      )}
-
-      {/* Main Event Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Event Specs */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="glass-card p-8 rounded-3xl space-y-6">
-            <div className="flex items-center justify-between gap-4">
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-                {event.status}
-              </span>
-              <span className="text-xs font-mono text-slate-400">Event ID #{event.id}</span>
-            </div>
-
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-100">{event.name}</h1>
-
-            <p className="text-slate-300 text-base leading-relaxed">
-              {event.description || "Join us for an exciting live event with real-time seat reservation."}
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
-              <div className="flex items-start space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
-                  <MapPin className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="text-xs text-slate-400 block">Venue Location</span>
-                  <span className="text-sm font-semibold text-slate-200">{event.venue || "College Auditorium"}</span>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="text-xs text-slate-400 block">Date & Time</span>
-                  <span className="text-sm font-semibold text-slate-200">
-                    {event.eventDate ? new Date(event.eventDate).toLocaleString() : "TBD"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Capacity Statistics */}
-        <div className="space-y-6">
-          <div className="glass-card p-6 rounded-3xl space-y-4">
-            <h3 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-              <Users className="w-5 h-5 text-indigo-400" />
-              <span>Event Capacity</span>
-            </h3>
-
-            <div className="space-y-3">
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-slate-400">Total Seats</span>
-                <span className="font-mono font-bold text-slate-200">{event.capacity || 100}</span>
-              </div>
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-slate-400">Available Seats</span>
-                <span className={`font-mono font-bold ${isSoldOut ? "text-rose-400" : "text-emerald-400"}`}>
-                  {event.availableSeats ?? 100}
-                </span>
-              </div>
-
-              <div className="w-full bg-slate-900 rounded-full h-3 overflow-hidden p-0.5 border border-slate-800">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    isSoldOut ? "bg-rose-500" : "bg-gradient-to-r from-indigo-500 to-emerald-400"
-                  }`}
-                  style={{
-                    width: `${
-                      event.capacity > 0
-                        ? Math.max(0, Math.min(100, Math.round(((event.availableSeats ?? 100) / event.capacity) * 100)))
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-
-              {isBookingDisabled && (
-                <div className="bg-rose-500/10 border border-rose-500/30 p-3 rounded-xl text-xs text-rose-400 flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isSoldOut ? "Sold Out! No seats available." : `Booking disabled for ${event.status} events.`}
-                  </span>
-                </div>
+      {isBookingDisabled ? (
+        <EmptyState
+          icon={isSoldOut ? Ticket : CalendarX}
+          title={event.status === "CANCELLED" ? "This event was cancelled" : hasEnded ? "This event has ended" : isSoldOut ? "This event is sold out" : "Booking is closed"}
+          body={
+            event.status === "CANCELLED"
+              ? "It won't go ahead, so tickets can't be booked."
+              : hasEnded
+              ? "Tickets are no longer on sale."
+              : isSoldOut
+              ? "Every seat has been taken. Seats sometimes free up when holds expire, so check back later."
+              : `This event is ${event.status.toLowerCase()}.`
+          }
+          action={<Link to="/events" className="btn btn-secondary">Find another event</Link>}
+        />
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1fr_22rem] items-start">
+          {/* Seat map */}
+          <section aria-labelledby="seat-map-title" className="min-w-0">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 id="seat-map-title" className="text-xl font-bold">Choose a seat</h2>
+              {bookingStep === "SELECT" && (
+                <button onClick={handlePickBestSeat} className="btn btn-secondary btn-sm">
+                  <Wand2 className="w-4 h-4" /> Best available
+                </button>
               )}
             </div>
-          </div>
-        </div>
-      </div>
+            <SeatSelector selectedSeat={selectedSeat} onSelectSeat={setSelectedSeat} seats={seats} disabled={bookingStep !== "SELECT"} />
+          </section>
 
-      {/* Seat Selection & Hold Workflow */}
-      {!isBookingDisabled && (
-        <div className="space-y-6">
-          <div className="border-t border-slate-800 pt-8">
-            <h2 className="text-2xl font-bold text-slate-100 text-center mb-2">Select Your Seat</h2>
-            <p className="text-slate-400 text-sm text-center mb-6">
-              Pick a seat from the interactive grid below to reserve your entry
-            </p>
+          {/* Booking panel */}
+          <aside className="card p-5 space-y-5 lg:sticky lg:top-24" aria-label="Your booking">
+            <ol className="flex items-center gap-2 text-xs font-semibold" aria-label="Booking steps">
+              {["Seat", "Hold", paid ? "Pay" : "Confirm"].map((label, i) => (
+                <li key={label} className="flex items-center gap-2 flex-1">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] border-[length:var(--border-w)] ${
+                      i < step ? "bg-accent text-on-accent border-accent" : i === step ? "bg-highlight text-on-highlight border-line" : "border-line-soft text-faint"
+                    }`}
+                    aria-current={i === step ? "step" : undefined}
+                  >
+                    {i < step ? <Check className="w-3.5 h-3.5" /> : i + 1}
+                  </span>
+                  <span className={i === step ? "text-fg" : "text-muted"}>{label}</span>
+                  {i < 2 && <span className="flex-1 h-px bg-line-soft" aria-hidden="true" />}
+                </li>
+              ))}
+            </ol>
 
-            <SeatSelector
-              selectedSeat={selectedSeat}
-              onSelectSeat={setSelectedSeat}
-              seats={seats}
-              disabled={bookingStep !== "SELECT"}
-            />
-          </div>
+            <div className="flex items-center justify-between rounded-[var(--radius)] bg-surface-2 p-4">
+              <div>
+                <p className="eyebrow">Your seat</p>
+                <p className="display text-4xl tabular-nums mt-1">{seatLabel || "—"}</p>
+              </div>
+              {seatLabel && bookingStep === "SELECT" && (
+                <button onClick={() => setSelectedSeat(null)} className="btn btn-ghost btn-sm">Change</button>
+              )}
+            </div>
 
-          {/* Action Box */}
-          <div className="max-w-xl mx-auto space-y-4 text-center">
             {actionError && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs text-rose-400">
-                {actionError}
+              <div className="alert alert-danger" role="alert">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> <span>{actionError}</span>
               </div>
             )}
 
-            {seats.length > 0 && bookingStep === "SELECT" && (
-              <>
+            {bookingStep === "SELECT" && (
+              <div className="space-y-3">
                 {!isAuthenticated ? (
-                  <button
-                    onClick={() => navigate("/login", { state: { from: location } })}
-                    className="gradient-btn w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center space-x-2"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>Log in to Reserve Seat</span>
-                  </button>
+                  <>
+                    <button onClick={() => navigate("/login", { state: { from: location } })} className="btn btn-primary btn-lg w-full">
+                      <LogIn className="w-4 h-4" /> Log in to book
+                    </button>
+                    <p className="hint text-center">You can look around first. You'll need an account to hold a seat.</p>
+                  </>
                 ) : (
-                  <button
-                    onClick={handleHoldSeat}
-                    disabled={!selectedSeat || actionLoading}
-                    className={`gradient-btn w-full py-3.5 rounded-xl font-bold text-sm ${
-                      !selectedSeat ? "opacity-50 cursor-not-allowed" : ""
-                    }`}
-                  >
-                    {actionLoading ? "Holding Seat..." : selectedSeat ? `Hold Seat ${displaySeatLabel}` : "Select a Seat to Hold"}
-                  </button>
+                  <>
+                    <button onClick={handleHoldSeat} disabled={!selectedSeat || actionLoading} className="btn btn-primary btn-lg w-full">
+                      {actionLoading ? "Holding…" : seatLabel ? `Hold seat ${seatLabel}` : "Select a seat first"}
+                    </button>
+                    <p className="hint text-center">
+                      We'll keep it for 5 minutes while you {paid ? `pay (${fmtPrice(event.ticketPrice)})` : "confirm"}.
+                    </p>
+                  </>
                 )}
-              </>
+              </div>
             )}
 
             {bookingStep === "HOLD" && (
-              <div className="glass-card border-amber-500/30 p-6 rounded-2xl space-y-4 text-center">
-                <div className="flex items-center justify-center space-x-2 text-amber-400 text-sm font-semibold">
-                  <Clock className="w-5 h-5 animate-pulse text-amber-400" />
-                  <span>Seat {displaySeatLabel} Held Temporarily</span>
+              <div className="space-y-4">
+                <div className={`alert ${holdSecondsLeft <= 60 ? "alert-danger" : "alert-warning"} items-center justify-between`} role="timer" aria-live="off">
+                  <span className="flex items-center gap-2"><Clock className="w-4 h-4" /> Held for you</span>
+                  <span className="font-bold text-lg tabular-nums">{mins}:{secs}</span>
                 </div>
-                <div className="inline-flex items-center space-x-2 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-mono text-amber-300">
-                  <span>Hold Expires In:</span>
-                  <span className="font-bold text-sm text-amber-200">
-                    {Math.floor(holdSecondsLeft / 60)}:{(holdSecondsLeft % 60).toString().padStart(2, "0")}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300">
-                  You have reserved seat <strong className="font-mono text-amber-300">{displaySeatLabel}</strong>. Please confirm your booking before the reservation hold timer elapses.
-                </p>
-
-                <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                  <button
-                    onClick={handleConfirmBooking}
+                {paid ? (
+                  <Checkout
+                    bookingId={currentBooking.id}
+                    amount={event.ticketPrice}
+                    seatLabel={seatLabel}
                     disabled={actionLoading}
-                    className="gradient-btn flex-1 py-3 rounded-xl font-bold text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {actionLoading ? "Confirming..." : "Confirm Booking"}
+                    onPaid={() => navigate(`/booking/${currentBooking.id}`, { state: { justPaid: true } })}
+                  />
+                ) : (
+                  <button onClick={handleConfirmBooking} disabled={actionLoading} className="btn btn-primary btn-lg w-full">
+                    {actionLoading ? "Confirming…" : <>Confirm and get ticket <ArrowRight className="w-4 h-4" /></>}
                   </button>
-                  <button
-                    onClick={handleCancelHold}
-                    disabled={actionLoading}
-                    className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 disabled:opacity-60"
-                  >
-                    Cancel Hold
-                  </button>
-                </div>
+                )}
+                <button onClick={handleCancelHold} disabled={actionLoading} className="btn btn-ghost w-full">
+                  Release seat
+                </button>
               </div>
             )}
-          </div>
+          </aside>
         </div>
       )}
     </div>

@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+// Each test runs in a transaction that is rolled back, so no test events are left in the database
+@org.springframework.transaction.annotation.Transactional
 class EventSecurityTest {
 
     @Autowired
@@ -55,10 +57,22 @@ class EventSecurityTest {
         }
     }
 
-    // 1. Unauthenticated request to /api/events -> 401 Unauthorized
+    @org.springframework.beans.factory.annotation.Value("${stageflow.internal.key}")
+    private String internalKey;
+
+    // 1. Browsing events is public (no token needed) ...
     @Test
-    void unauthenticatedRequest_ReturnsUnauthorized() throws Exception {
+    void unauthenticatedGetEvents_IsPublic() throws Exception {
         mockMvc.perform(get("/api/events"))
+                .andExpect(status().isOk());
+    }
+
+    // 1b. ... but changing them without a token -> 401 Unauthorized
+    @Test
+    void unauthenticatedCreateEvent_ReturnsUnauthorized() throws Exception {
+        mockMvc.perform(post("/api/events")
+                        .contentType("application/json")
+                        .content("{}"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -183,16 +197,28 @@ class EventSecurityTest {
                 .andExpect(status().isNoContent());
     }
 
-    // 10. Service-to-service reserve-capacity without token -> 200 OK
+    // 10. reserve-capacity from outside (no internal key) -> 403, even with a user JWT
     @Test
-    void unauthenticatedReserveCapacity_AllowedForBookingService() throws Exception {
+    void reserveCapacity_WithoutInternalKey_IsForbidden() throws Exception {
         mockMvc.perform(post("/api/events/" + testEventId + "/reserve-capacity"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/events/" + testEventId + "/reserve-capacity")
+                        .header("Authorization", adminToken)
+                        .header("X-Internal-Key", "wrong-key"))
+                .andExpect(status().isForbidden());
+    }
+
+    // 10b. booking-service (sends the internal key, no user token) -> 200 OK
+    @Test
+    void reserveCapacity_WithInternalKey_AllowedForBookingService() throws Exception {
+        mockMvc.perform(post("/api/events/" + testEventId + "/reserve-capacity")
+                        .header("X-Internal-Key", internalKey))
                 .andExpect(status().isOk());
     }
 
-    // 11. Service-to-service release-capacity without token -> 200 OK
+    // 11. booking-service release-capacity with internal key -> 200 OK
     @Test
-    void unauthenticatedReleaseCapacity_AllowedForBookingService() throws Exception {
+    void releaseCapacity_WithInternalKey_AllowedForBookingService() throws Exception {
         Event eventWithOccupiedSeat = new Event();
         eventWithOccupiedSeat.setName("Event With Occupied Seat");
         eventWithOccupiedSeat.setVenue("Hall R");
@@ -202,6 +228,10 @@ class EventSecurityTest {
         Event saved = eventRepository.save(eventWithOccupiedSeat);
 
         mockMvc.perform(post("/api/events/" + saved.getId() + "/release-capacity"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/events/" + saved.getId() + "/release-capacity")
+                        .header("X-Internal-Key", internalKey))
                 .andExpect(status().isOk());
     }
 }

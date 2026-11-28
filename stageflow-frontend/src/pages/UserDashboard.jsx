@@ -1,169 +1,163 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getUserBookings } from "../services/bookingService";
 import { getEvents } from "../services/eventService";
-import BookingCard from "../components/BookingCard";
-import Loader from "../components/Loader";
-import ErrorMessage from "../components/ErrorMessage";
-import { Ticket, Calendar, CheckCircle2, ArrowRight, User } from "lucide-react";
+import { updateMe } from "../services/userService";
+import { getErrorMessage } from "../services/api";
+import EventCard from "../components/EventCard";
+import { Stat, EmptyState } from "../components/ui";
+import { fmtDateTime } from "../utils/format";
+import { ArrowRight, QrCode, CalendarDays, CheckCircle2 } from "lucide-react";
 
 const UserDashboard = () => {
-  const { user } = useAuth();
-  const userId = user?.id || user?.userId;
-
+  const { user, updateUser } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
 
   useEffect(() => {
-    const fetchDashboardData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [bookingsData, eventsData] = await Promise.all([
-          userId ? getUserBookings(userId).catch(() => []) : Promise.resolve([]),
-          getEvents().catch(() => []),
-        ]);
+    Promise.all([getUserBookings().catch(() => []), getEvents().catch(() => [])])
+      .then(([b, e]) => {
+        setBookings(Array.isArray(b) ? b : []);
+        setEvents(Array.isArray(e) ? e : []);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
-        setBookings(Array.isArray(bookingsData) ? bookingsData : []);
-        setEvents(Array.isArray(eventsData) ? eventsData : []);
-      } catch (err) {
-        console.error("Dashboard fetch failed", err);
-        setError("Unable to load user dashboard metrics.");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const eventsById = useMemo(() => Object.fromEntries(events.map((e) => [e.id, e])), [events]);
+  const confirmed = bookings.filter((b) => b.status === "CONFIRMED");
+  const pending = bookings.filter((b) => b.status === "PENDING");
 
-    fetchDashboardData();
-  }, [userId]);
+  // The user's next confirmed ticket, by event date
+  const nextTicket = confirmed
+    .map((b) => ({ ...b, event: eventsById[b.eventId] }))
+    .filter((b) => b.event?.eventDate && new Date(b.event.eventDate) >= new Date())
+    .sort((a, b) => new Date(a.event.eventDate) - new Date(b.event.eventDate))[0];
 
-  const confirmedCount = bookings.filter((b) => b.status === "CONFIRMED").length;
-  const upcomingEvents = events.filter((e) => e.status === "UPCOMING").slice(0, 2);
-  const recentBookings = bookings.slice(0, 3);
+  const bookedEventIds = new Set(bookings.filter((b) => b.status !== "CANCELLED" && b.status !== "EXPIRED").map((b) => b.eventId));
+  const suggestions = events
+    .filter((e) => e.status === "UPCOMING" && e.availableSeats > 0 && !bookedEventIds.has(e.id) && (!e.eventDate || new Date(e.eventDate) >= new Date()))
+    .sort((a, b) => new Date(a.eventDate || 0) - new Date(b.eventDate || 0))
+    .slice(0, 3);
 
-  if (loading) return <Loader message="Loading dashboard..." />;
+  const firstName = (user?.name || "there").split(" ")[0];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      {/* Welcome Hero Banner */}
-      <div className="glass-card p-8 rounded-3xl relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-        <div className="space-y-2 z-10">
-          <span className="text-xs font-mono text-indigo-400 font-semibold uppercase tracking-wider">
-            User Control Panel
-          </span>
-          <h1 className="text-3xl font-extrabold text-slate-100">
-            Welcome, <span className="gradient-text">{user?.name || "Attendee"}</span> 👋
-          </h1>
-          <p className="text-slate-400 text-sm max-w-lg">
-            Manage your seat holds, view confirmed tickets, and explore upcoming campus events.
-          </p>
-        </div>
-
-        <Link
-          to="/events"
-          className="gradient-btn px-6 py-3 rounded-xl font-semibold text-sm flex items-center space-x-2 z-10 shrink-0"
-        >
-          <span>Explore Events</span>
-          <ArrowRight className="w-4 h-4" />
-        </Link>
+    <div className="page space-y-10">
+      <div>
+        <p className="eyebrow">Dashboard</p>
+        <h1 className="display text-4xl sm:text-5xl mt-1">Hey, {firstName}</h1>
       </div>
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-        <div className="glass-card p-6 rounded-2xl flex items-center space-x-4 border-indigo-500/20">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-            <Ticket className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Total Bookings</span>
-            <span className="text-2xl font-bold font-mono text-slate-100">{bookings.length}</span>
-          </div>
-        </div>
+      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+        {/* Next ticket */}
+        {loading ? (
+          <div className="card h-52 animate-pulse" aria-hidden="true" />
+        ) : nextTicket ? (
+          <Link to={`/booking/${nextTicket.id}`} className="card card-hover flex overflow-hidden group">
+            <div className="flex-1 p-6 space-y-3 min-w-0">
+              <span className="badge badge-success"><CheckCircle2 className="w-3.5 h-3.5" /> Your next event</span>
+              <h2 className="display text-3xl leading-tight break-words group-hover:text-accent transition-colors">{nextTicket.event.name}</h2>
+              <p className="text-sm text-muted flex items-center gap-2"><CalendarDays className="w-4 h-4" /> {fmtDateTime(nextTicket.event.eventDate)}</p>
+              <span className="btn btn-primary btn-sm"><QrCode className="w-4 h-4" /> Show ticket</span>
+            </div>
+            <div className="ticket-perf w-28 shrink-0 bg-highlight text-on-highlight flex flex-col items-center justify-center">
+              <span className="text-[10px] font-bold uppercase tracking-wider">Seat</span>
+              <span className="display text-4xl tabular-nums">{nextTicket.seatNumber}</span>
+            </div>
+          </Link>
+        ) : (
+          <EmptyState
+            icon={QrCode}
+            title="No upcoming tickets"
+            body="Book a seat and your next ticket will show up right here."
+            action={<Link to="/events" className="btn btn-primary">Find events</Link>}
+          />
+        )}
 
-        <div className="glass-card p-6 rounded-2xl flex items-center space-x-4 border-emerald-500/20">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Confirmed Tickets</span>
-            <span className="text-2xl font-bold font-mono text-slate-100">{confirmedCount}</span>
-          </div>
-        </div>
-
-        <div className="glass-card p-6 rounded-2xl flex items-center space-x-4 border-purple-500/20">
-          <div className="w-12 h-12 rounded-2xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
-            <Calendar className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Upcoming Events</span>
-            <span className="text-2xl font-bold font-mono text-slate-100">{upcomingEvents.length}</span>
-          </div>
+        <div className="grid grid-cols-2 gap-4 content-start">
+          <Stat label="Confirmed" value={loading ? "–" : confirmed.length} hint="Tickets ready to scan" />
+          <Stat label="On hold" value={loading ? "–" : pending.length} hint={pending.length ? "Confirm before they expire" : "Nothing waiting"} />
+          <Link to="/my-bookings" className="col-span-2 btn btn-secondary justify-between">
+            All my tickets <ArrowRight className="w-4 h-4" />
+          </Link>
         </div>
       </div>
 
-      {/* Main Content Sections */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Recent Bookings List */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <h3 className="text-lg font-bold text-slate-100">Recent Bookings</h3>
-            <Link to="/my-bookings" className="text-xs font-semibold text-indigo-400 hover:underline">
-              View All ({bookings.length})
-            </Link>
+      {suggestions.length > 0 && (
+        <section>
+          <div className="flex items-end justify-between gap-4 mb-4">
+            <h2 className="text-2xl font-bold">You might like</h2>
+            <Link to="/events" className="link text-sm">All events</Link>
           </div>
-
-          {recentBookings.length > 0 ? (
-            <div className="space-y-4">
-              {recentBookings.map((b) => (
-                <BookingCard key={b.id} booking={b} />
-              ))}
-            </div>
-          ) : (
-            <div className="glass-card p-8 rounded-2xl text-center space-y-3">
-              <Ticket className="w-10 h-10 text-slate-500 mx-auto" />
-              <p className="text-slate-400 text-sm">You haven't booked any event seats yet.</p>
-              <Link to="/events" className="inline-block gradient-btn px-4 py-2 rounded-lg text-xs font-semibold">
-                Browse Events
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar: Recommended Upcoming Events */}
-        <div className="space-y-4">
-          <div className="border-b border-slate-800 pb-3">
-            <h3 className="text-lg font-bold text-slate-100">Upcoming Events</h3>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {suggestions.map((e) => <EventCard key={e.id} event={e} />)}
           </div>
+        </section>
+      )}
 
-          {upcomingEvents.length > 0 ? (
-            <div className="space-y-3">
-              {upcomingEvents.map((evt) => (
-                <div key={evt.id} className="glass-card p-4 rounded-xl space-y-2 border-slate-800">
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                    {evt.status}
-                  </span>
-                  <h4 className="text-sm font-semibold text-slate-200">{evt.name}</h4>
-                  <p className="text-xs text-slate-400 line-clamp-1">{evt.venue}</p>
-                  <Link
-                    to={`/events/${evt.id}`}
-                    className="inline-block text-xs font-semibold text-indigo-400 hover:underline pt-1"
-                  >
-                    Select Seat & Reserve →
-                  </Link>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="glass-card p-6 rounded-xl text-center text-xs text-slate-400">
-              No upcoming events found.
-            </div>
-          )}
-        </div>
-      </div>
+      <ProfileCard user={user} onSaved={updateUser} />
     </div>
+  );
+};
+
+// Edit name / password (PUT /api/users/me)
+const ProfileCard = ({ user, onSaved }) => {
+  const [name, setName] = useState(user?.name || "");
+  const [password, setPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (password && password.length < 6) {
+      setMsg({ type: "danger", text: "Use at least 6 characters for the new password." });
+      return;
+    }
+    setSaving(true);
+    setMsg(null);
+    try {
+      const updated = await updateMe({ name: name.trim() || undefined, password: password || undefined });
+      onSaved({ name: updated.name });
+      setPassword("");
+      setMsg({ type: "success", text: "Profile saved." });
+    } catch (err) {
+      setMsg({ type: "danger", text: getErrorMessage(err, "Couldn't save your profile.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="card p-6 grid gap-6 md:grid-cols-[1fr_2fr]" aria-labelledby="profile-title">
+      <div>
+        <h2 id="profile-title" className="text-xl font-bold">Your profile</h2>
+        <p className="text-sm text-muted mt-1">{user?.email}</p>
+      </div>
+      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2" noValidate>
+        <div>
+          <label htmlFor="profile-name" className="label">Name</label>
+          <input id="profile-name" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+        </div>
+        <div>
+          <label htmlFor="profile-password" className="label">New password</label>
+          <input
+            id="profile-password"
+            type="password"
+            className="input"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Leave blank to keep current"
+            autoComplete="new-password"
+          />
+        </div>
+        <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={saving} className="btn btn-primary">{saving ? "Saving…" : "Save changes"}</button>
+          {msg && <span className={`text-sm ${msg.type === "success" ? "text-success" : "text-danger"}`} role="status">{msg.text}</span>}
+        </div>
+      </form>
+    </section>
   );
 };
 

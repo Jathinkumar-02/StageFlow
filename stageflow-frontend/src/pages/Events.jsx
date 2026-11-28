@@ -1,20 +1,33 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { getEvents } from "../services/eventService";
 import EventCard from "../components/EventCard";
-import Loader from "../components/Loader";
 import ErrorMessage from "../components/ErrorMessage";
-import { Search, Calendar } from "lucide-react";
+import { EmptyState, PageHeader } from "../components/ui";
+import { Search, SearchX, X } from "lucide-react";
 
-const FILTER_TABS = ["All", "Upcoming", "Ongoing", "Completed", "Cancelled"];
+const VIEWS = [
+  { key: "upcoming", label: "Upcoming" },
+  { key: "available", label: "Seats left" },
+  { key: "past", label: "Past" },
+  { key: "all", label: "All" },
+];
+const SORTS = {
+  soonest: { label: "Soonest first", fn: (a, b) => new Date(a.eventDate || 0) - new Date(b.eventDate || 0) },
+  latest: { label: "Latest first", fn: (a, b) => new Date(b.eventDate || 0) - new Date(a.eventDate || 0) },
+  seats: { label: "Most seats left", fn: (a, b) => (b.availableSeats || 0) - (a.availableSeats || 0) },
+};
+
+const isPast = (e) => e.status === "COMPLETED" || (e.eventDate && new Date(e.eventDate) < new Date());
 
 const Events = () => {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState("All");
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState("upcoming");
+  const [sort, setSort] = useState("soonest");
 
-  const fetchEventList = async () => {
+  const load = async () => {
     setLoading(true);
     setError(null);
     try {
@@ -22,100 +35,103 @@ const Events = () => {
       setEvents(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to fetch events", err);
-      setError("Unable to load events from server.");
+      setError("We couldn't reach the events service.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchEventList();
+    load();
   }, []);
 
-  // Filter logic
-  const filteredEvents = events.filter((event) => {
-    const matchesSearch =
-      (event.name && event.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (event.venue && event.venue.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (event.description && event.description.toLowerCase().includes(searchTerm.toLowerCase()));
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return events
+      .filter((e) => {
+        if (q && ![e.name, e.venue, e.description].some((f) => f?.toLowerCase().includes(q))) return false;
+        if (view === "upcoming") return e.status !== "CANCELLED" && !isPast(e);
+        if (view === "available") return e.status === "UPCOMING" && !isPast(e) && e.availableSeats > 0;
+        if (view === "past") return isPast(e);
+        return true;
+      })
+      .sort(SORTS[sort].fn);
+  }, [events, query, view, sort]);
 
-    const matchesStatus =
-      selectedStatus === "All" ||
-      (event.status && event.status.toUpperCase() === selectedStatus.toUpperCase());
-
-    return matchesSearch && matchesStatus;
-  });
+  const reset = () => {
+    setQuery("");
+    setView("all");
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      {/* Header */}
-      <div className="space-y-3">
-        <h1 className="text-3xl font-bold text-slate-100">Browse Events</h1>
-        <p className="text-slate-400 text-sm">
-          Discover college festivals, tech summits, and live performances. Select an event to check capacity and hold your seat.
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader eyebrow="Discover" title="Events" description="Find something to go to, then pick your seat." />
 
-      {/* Search and Filters Bar */}
-      <div className="glass-card p-4 rounded-2xl flex flex-col md:flex-row gap-4 items-center justify-between">
-        {/* Search Bar */}
-        <div className="relative w-full md:max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* Toolbar */}
+      <div className="card-flat p-3 sm:p-4 mb-6 flex flex-col lg:flex-row gap-3 lg:items-center">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-faint absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <label htmlFor="event-search" className="sr-only">Search events</label>
           <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search events by title, venue, or description..."
-            className="w-full bg-slate-900 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors"
+            id="event-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by event, venue or keyword"
+            className="input pl-10 pr-10"
           />
+          {query && (
+            <button onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 icon-btn w-7 h-7" aria-label="Clear search">
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {/* Status Tabs */}
-        <div className="flex items-center space-x-1 overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-none">
-          {FILTER_TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setSelectedStatus(tab)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                selectedStatus === tab
-                  ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200 hover:bg-slate-800"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div role="tablist" aria-label="Filter events" className="flex gap-1 p-1 rounded-[var(--radius)] bg-surface-2 overflow-x-auto">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                role="tab"
+                aria-selected={view === v.key}
+                onClick={() => setView(v.key)}
+                className={`px-3 py-1.5 rounded-[calc(var(--radius)-3px)] text-sm font-semibold whitespace-nowrap transition-colors ${
+                  view === v.key ? "bg-surface text-fg border-[length:var(--border-w)] border-line" : "text-muted hover:text-fg border-[length:var(--border-w)] border-transparent"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <label htmlFor="event-sort" className="sr-only">Sort events</label>
+          <select id="event-sort" value={sort} onChange={(e) => setSort(e.target.value)} className="input sm:w-48">
+            {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+          </select>
         </div>
       </div>
 
-      {/* Events Grid */}
       {loading ? (
-        <Loader message="Loading events catalog..." />
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="card h-48 animate-pulse" />)}
+        </div>
       ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchEventList} />
-      ) : filteredEvents.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredEvents.map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
-      ) : (
-        <div className="glass-card p-12 text-center rounded-2xl max-w-md mx-auto space-y-3">
-          <Calendar className="w-12 h-12 text-slate-500 mx-auto" />
-          <h3 className="text-lg font-semibold text-slate-200">No Events Found</h3>
-          <p className="text-slate-400 text-sm">
-            No events match your current search or filter criteria.
+        <ErrorMessage message={error} onRetry={load} />
+      ) : visible.length > 0 ? (
+        <>
+          <p className="text-sm text-muted mb-4" aria-live="polite">
+            {visible.length} {visible.length === 1 ? "event" : "events"}
           </p>
-          <button
-            onClick={() => {
-              setSearchTerm("");
-              setSelectedStatus("All");
-            }}
-            className="px-4 py-2 text-xs font-semibold text-indigo-400 hover:underline"
-          >
-            Clear Filters
-          </button>
-        </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visible.map((e) => <EventCard key={e.id} event={e} />)}
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          icon={SearchX}
+          title="No events match"
+          body={query ? `Nothing found for "${query}". Try another word or show all events.` : "There are no events in this view."}
+          action={<button onClick={reset} className="btn btn-secondary">Show all events</button>}
+        />
       )}
     </div>
   );

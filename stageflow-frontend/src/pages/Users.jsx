@@ -1,124 +1,151 @@
-import React, { useState, useEffect } from "react";
-import { getAdminAllUsers, getAllUsers } from "../services/userService";
-import Loader from "../components/Loader";
+import React, { useEffect, useMemo, useState } from "react";
+import { getAdminAllUsers, updateUser, deleteUser } from "../services/userService";
+import { useAuth } from "../context/AuthContext";
+import { getErrorMessage } from "../services/api";
 import ErrorMessage from "../components/ErrorMessage";
-import { Users as UsersIcon, Shield, Mail, Calendar, Search } from "lucide-react";
+import { PageHeader, EmptyState } from "../components/ui";
+import { Search, Trash2, Users as UsersIcon, CheckCircle2 } from "lucide-react";
 
 const Users = () => {
+  const { user: me } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState("ALL");
+  const [busyId, setBusyId] = useState(null);
+  const [notice, setNotice] = useState("");
 
-  const fetchUsers = async () => {
+  const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      // Try GET /api/users/admin/all first, fallback to /api/users
-      let data;
-      try {
-        data = await getAdminAllUsers();
-      } catch (err) {
-        data = await getAllUsers();
-      }
+      const data = await getAdminAllUsers();
       setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error("Failed to load admin user list", err);
-      setError("Unable to load user directory.");
+      setError(getErrorMessage(err, "We couldn't load the member list."));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchUsers();
+    load();
   }, []);
 
-  const filteredUsers = users.filter(
-    (u) =>
-      u.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.role?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const isMe = (u) => u.email?.toLowerCase() === me?.email?.toLowerCase();
+
+  const changeRole = async (u, newRole) => {
+    if (!window.confirm(`Make ${u.name} ${newRole === "ADMIN" ? "an admin" : "a regular member"}?`)) return;
+    setBusyId(u.id);
+    try {
+      const updated = await updateUser(u.id, { role: newRole });
+      setUsers((list) => list.map((x) => (x.id === u.id ? updated : x)));
+      setNotice(`${u.name} is now ${newRole === "ADMIN" ? "an admin" : "a member"}.`);
+    } catch (err) {
+      alert(getErrorMessage(err, "Couldn't change the role."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const remove = async (u) => {
+    if (!window.confirm(`Delete ${u.name}'s account? This can't be undone.`)) return;
+    setBusyId(u.id);
+    try {
+      await deleteUser(u.id);
+      setUsers((list) => list.filter((x) => x.id !== u.id));
+      setNotice(`${u.name}'s account was deleted.`);
+    } catch (err) {
+      alert(getErrorMessage(err, "Couldn't delete the account."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return users
+      .filter((u) => (role === "ALL" || u.role === role) && (!q || [u.name, u.email].some((f) => f?.toLowerCase().includes(q))))
+      .sort((a, b) => a.id - b.id);
+  }, [users, query, role]);
+
+  const joined = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div>
-        <span className="text-xs font-mono text-indigo-400 font-bold uppercase tracking-widest">
-          Admin Control
-        </span>
-        <h1 className="text-3xl font-extrabold text-slate-100">Registered Users Directory</h1>
-        <p className="text-slate-400 text-sm mt-1">
-          Inspect registered user profiles and access roles in StageFlow
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader eyebrow="Admin" title="Members" description="Everyone with an account. Promote trusted people to admin, or remove accounts." />
 
-      {/* Filter / Search Bar */}
-      <div className="glass-card p-4 rounded-2xl flex items-center space-x-3 max-w-md">
-        <Search className="w-4 h-4 text-slate-400" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search users by name, email, or role..."
-          className="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
-        />
-      </div>
+      {notice && <div className="alert alert-success mb-5" role="status"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> {notice}</div>}
 
-      {/* Users Table */}
-      {loading ? (
-        <Loader message="Loading user directory..." />
-      ) : error ? (
-        <ErrorMessage message={error} onRetry={fetchUsers} />
-      ) : filteredUsers.length > 0 ? (
-        <div className="glass-card rounded-2xl overflow-hidden border-slate-800">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-900/80 text-xs font-mono uppercase text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="px-6 py-4">ID</th>
-                  <th className="px-6 py-4">Full Name</th>
-                  <th className="px-6 py-4">Email</th>
-                  <th className="px-6 py-4">Role</th>
-                  <th className="px-6 py-4">Created At</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredUsers.map((usr) => (
-                  <tr key={usr.id || usr.userId} className="hover:bg-slate-900/40 transition-colors">
-                    <td className="px-6 py-4 font-mono text-xs text-slate-400">#{usr.id || usr.userId}</td>
-                    <td className="px-6 py-4 font-semibold text-slate-100 flex items-center space-x-2">
-                      <div className="w-7 h-7 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs font-bold">
-                        {usr.name ? usr.name.charAt(0).toUpperCase() : "U"}
-                      </div>
-                      <span>{usr.name || "User"}</span>
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-300 font-mono">{usr.email}</td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                          usr.role?.replace(/^ROLE_/, "") === "ADMIN"
-                            ? "bg-purple-500/10 text-purple-400 border-purple-500/30"
-                            : "bg-indigo-500/10 text-indigo-400 border-indigo-500/30"
-                        }`}
-                      >
-                        {usr.role ? usr.role.replace(/^ROLE_/, "") : "USER"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-400">
-                      {usr.createdAt ? new Date(usr.createdAt).toLocaleDateString() : "Registered"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-faint absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <label htmlFor="user-search" className="sr-only">Search members</label>
+          <input id="user-search" type="search" className="input pl-10" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" />
         </div>
+        <label htmlFor="user-role" className="sr-only">Role</label>
+        <select id="user-role" className="input sm:w-44" value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="ALL">All roles</option>
+          <option value="USER">Members</option>
+          <option value="ADMIN">Admins</option>
+        </select>
+      </div>
+
+      {loading ? (
+        <div className="card h-72 animate-pulse" aria-hidden="true" />
+      ) : error ? (
+        <ErrorMessage message={error} onRetry={load} />
+      ) : visible.length === 0 ? (
+        <EmptyState icon={UsersIcon} title="No members match" body="Try a different name, email or role." />
       ) : (
-        <div className="glass-card p-12 text-center rounded-2xl max-w-md mx-auto space-y-3">
-          <UsersIcon className="w-12 h-12 text-slate-500 mx-auto" />
-          <h3 className="text-lg font-bold text-slate-200">No Users Found</h3>
-          <p className="text-slate-400 text-xs">No registered users match your search query.</p>
+        <div className="card overflow-x-auto">
+          <table className="table min-w-[40rem]">
+            <thead>
+              <tr><th>Member</th><th>Joined</th><th>Role</th><th className="text-right"><span className="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              {visible.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-full bg-surface-2 flex items-center justify-center font-bold text-sm shrink-0" aria-hidden="true">
+                        {u.name?.charAt(0).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">
+                          {u.name} {isMe(u) && <span className="badge badge-highlight ml-1">You</span>}
+                        </div>
+                        <div className="text-xs text-muted truncate">{u.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap text-muted">{joined(u.createdAt)}</td>
+                  <td>
+                    <label htmlFor={`role-${u.id}`} className="sr-only">Role for {u.name}</label>
+                    <select
+                      id={`role-${u.id}`}
+                      className="input !min-h-0 !py-1.5 w-32 text-sm"
+                      value={u.role}
+                      disabled={isMe(u) || busyId === u.id}
+                      onChange={(e) => changeRole(u, e.target.value)}
+                      title={isMe(u) ? "You can't change your own role" : undefined}
+                    >
+                      <option value="USER">Member</option>
+                      <option value="ADMIN">Admin</option>
+                    </select>
+                  </td>
+                  <td className="text-right">
+                    {!isMe(u) && (
+                      <button onClick={() => remove(u)} disabled={busyId === u.id} className="icon-btn hover:!text-danger" aria-label={`Delete ${u.name}`} title="Delete account">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

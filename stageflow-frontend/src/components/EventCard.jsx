@@ -1,142 +1,62 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { MapPin, Calendar, Users, ArrowRight } from "lucide-react";
-
-const getStatusBadge = (status) => {
-  switch (status?.toUpperCase()) {
-    case "UPCOMING":
-      return "bg-emerald-500/10 text-emerald-400 border-emerald-500/30";
-    case "ONGOING":
-      return "bg-amber-500/10 text-amber-400 border-amber-500/30 animate-pulse";
-    case "COMPLETED":
-      return "bg-slate-500/10 text-slate-400 border-slate-500/30";
-    case "CANCELLED":
-      return "bg-rose-500/10 text-rose-400 border-rose-500/30";
-    default:
-      return "bg-indigo-500/10 text-indigo-400 border-indigo-500/30";
-  }
-};
-
-const formatDate = (dateString) => {
-  if (!dateString) return "TBD";
-  try {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch (e) {
-    return dateString;
-  }
-};
+import { MapPin, Clock, ArrowUpRight } from "lucide-react";
+import { fmtTime, availability, fmtPrice } from "../utils/format";
 
 const EventCard = ({ event }) => {
-  const {
-    id,
-    name,
-    description,
-    venue,
-    eventDate,
-    capacity = 100,
-    availableSeats = 100,
-    status = "UPCOMING",
-  } = event;
-
-  const bookedSeats = Math.max(0, capacity - availableSeats);
-  const percentAvailable = capacity > 0 ? Math.round((availableSeats / capacity) * 100) : 0;
+  const { id, name, description, venue, eventDate, capacity = 0, availableSeats = 0, status = "UPCOMING" } = event;
+  const d = eventDate ? new Date(eventDate) : null;
+  const avail = availability(availableSeats, capacity);
+  const ended = status === "COMPLETED" || (d && d < new Date());
+  const closed = status === "CANCELLED" || ended;
+  const closedLabel = status === "CANCELLED" ? "Cancelled" : "Ended";
 
   return (
-    <div className="glass-card rounded-2xl overflow-hidden hover:border-indigo-500/40 transition-all duration-300 flex flex-col group hover:shadow-xl hover:shadow-indigo-500/10">
-      {/* Header Banner accent */}
-      <div className="h-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500" />
-      
-      <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
-        <div>
-          <div className="flex items-start justify-between gap-2 mb-3">
-            <span
-              className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${getStatusBadge(
-                status
-              )}`}
-            >
-              {status}
-            </span>
-            <span className="text-xs font-mono text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded">
-              #{id}
-            </span>
+    <Link
+      to={`/events/${id}`}
+      className={`card card-hover group flex flex-col overflow-hidden focus-visible:outline-offset-4 ${closed ? "opacity-70" : ""}`}
+    >
+      <div className="flex items-stretch gap-4 p-5">
+        {/* Calendar block */}
+        <div className="shrink-0 w-16 rounded-[var(--radius)] bg-chip text-on-chip flex flex-col items-center justify-center py-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider">
+            {d ? d.toLocaleDateString(undefined, { month: "short" }) : "TBA"}
+          </span>
+          <span className="display text-3xl leading-none tabular-nums">{d ? d.getDate() : "–"}</span>
+          <span className="text-[10px] font-semibold uppercase">
+            {d ? d.toLocaleDateString(undefined, { weekday: "short" }) : ""}
+          </span>
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-bold text-lg leading-snug line-clamp-2 group-hover:text-accent transition-colors">{name}</h3>
+            <ArrowUpRight className="w-5 h-5 shrink-0 text-faint group-hover:text-accent transition-colors" aria-hidden="true" />
           </div>
-
-          <h3 className="text-lg font-bold text-slate-100 group-hover:text-indigo-300 transition-colors line-clamp-1">
-            {name}
-          </h3>
-
-          <p className="text-slate-400 text-sm mt-2 line-clamp-2 leading-relaxed">
-            {description || "No description provided for this event."}
+          <p className="text-sm text-muted flex items-center gap-1.5 min-w-0">
+            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{venue || "Venue TBA"}</span>
           </p>
-        </div>
-
-        <div className="space-y-3 pt-2">
-          {/* Metadata */}
-          <div className="space-y-2 text-xs text-slate-300">
-            <div className="flex items-center space-x-2">
-              <MapPin className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span className="truncate">{venue || "Venue TBD"}</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span>{formatDate(eventDate)}</span>
-            </div>
-          </div>
-
-          {/* Capacity Progress Bar */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex justify-between items-center text-xs">
-              <span className="text-slate-400 flex items-center gap-1">
-                <Users className="w-3 h-3 text-indigo-400" />
-                Available Seats
-              </span>
-              <span className={`font-mono font-medium ${availableSeats === 0 ? "text-rose-400" : "text-emerald-400"}`}>
-                {availableSeats} / {capacity}
-              </span>
-            </div>
-            <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-              <div
-                className={`h-2 rounded-full transition-all duration-500 ${
-                  availableSeats === 0
-                    ? "bg-rose-500"
-                    : percentAvailable < 20
-                    ? "bg-amber-500"
-                    : "bg-indigo-500"
-                }`}
-                style={{ width: `${percentAvailable}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Card Footer Button */}
-      <div className="px-6 py-4 bg-slate-900/60 border-t border-slate-800/80 flex items-center justify-between">
-        <span className="text-xs text-slate-400 font-medium">
-          {availableSeats === 0 ? (
-            <span className="text-rose-400 font-semibold">Sold Out</span>
-          ) : (
-            `${percentAvailable}% available`
+          {d && (
+            <p className="text-sm text-muted flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {fmtTime(eventDate)}
+            </p>
           )}
-        </span>
-
-        <Link
-          to={`/events/${id}`}
-          className="inline-flex items-center space-x-1.5 text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors group-hover:translate-x-0.5"
-        >
-          <span>View Details</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
+        </div>
       </div>
-    </div>
+
+      {description && <p className="px-5 -mt-1 pb-4 text-sm text-muted line-clamp-2">{description}</p>}
+
+      <div className="mt-auto flex items-center justify-between gap-2 px-5 py-3 border-t border-line-soft">
+        {closed ? (
+          <span className={`badge ${status === "CANCELLED" ? "badge-danger" : ""}`}>{closedLabel}</span>
+        ) : (
+          <span className={`badge ${avail.cls}`}>{avail.text}</span>
+        )}
+        <span className="text-sm font-semibold tabular-nums">{fmtPrice(event.ticketPrice)}</span>
+      </div>
+    </Link>
   );
 };
 

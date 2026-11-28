@@ -2,6 +2,7 @@ package com.stageflow.eventservice.service;
 
 import com.stageflow.eventservice.dto.EventRequest;
 import com.stageflow.eventservice.entity.Event;
+import com.stageflow.eventservice.exception.ResourceNotFoundException;
 import com.stageflow.eventservice.repository.EventRepository;
 
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ public class EventService {
         event.setEventDate(request.getEventDate());
         event.setCapacity(request.getCapacity());
         event.setAvailableSeats(request.getCapacity());
+        event.setTicketPrice(request.getTicketPrice() != null ? request.getTicketPrice() : java.math.BigDecimal.ZERO);
 
         return eventRepository.save(event);
     }
@@ -45,7 +47,7 @@ public class EventService {
 
         return eventRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException("Event not found"));
+                        new ResourceNotFoundException("Event not found with id: " + id));
     }
 
     // ==========================================
@@ -85,6 +87,14 @@ public class EventService {
         event.setEventDate(request.getEventDate());
         event.setCapacity(newCapacity);
 
+        if (request.getTicketPrice() != null) {
+            event.setTicketPrice(request.getTicketPrice());
+        }
+
+        if (request.getStatus() != null) {
+            event.setStatus(request.getStatus());
+        }
+
         event.setAvailableSeats(
                 newCapacity - bookedOrHeldSeats
         );
@@ -117,8 +127,8 @@ public class EventService {
         if (updatedRows == 0) {
 
             if (!eventRepository.existsById(eventId)) {
-                throw new RuntimeException(
-                        "Event not found"
+                throw new ResourceNotFoundException(
+                        "Event not found with id: " + eventId
                 );
             }
 
@@ -141,8 +151,8 @@ public class EventService {
         if (updatedRows == 0) {
 
             if (!eventRepository.existsById(eventId)) {
-                throw new RuntimeException(
-                        "Event not found"
+                throw new ResourceNotFoundException(
+                        "Event not found with id: " + eventId
                 );
             }
 

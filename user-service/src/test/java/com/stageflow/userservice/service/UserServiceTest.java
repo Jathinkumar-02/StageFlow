@@ -87,4 +87,45 @@ class UserServiceTest {
         assertEquals("Email already registered", ex.getMessage());
         verify(userRepository, never()).save(any());
     }
+
+    @Test
+    void authenticate_UnknownEmail_ThrowsInvalidCredentials() {
+        when(userRepository.findByEmail("nobody@example.com")).thenReturn(java.util.Optional.empty());
+
+        assertThrows(com.stageflow.userservice.exception.InvalidCredentialsException.class,
+                () -> userService.authenticate("nobody@example.com", "whatever"));
+    }
+
+    @Test
+    void authenticate_WrongPassword_ThrowsInvalidCredentials() {
+        testUser.setPassword("hashed");
+        when(userRepository.findByEmail("test@example.com")).thenReturn(java.util.Optional.of(testUser));
+        when(passwordEncoder.matches("wrong", "hashed")).thenReturn(false);
+
+        assertThrows(com.stageflow.userservice.exception.InvalidCredentialsException.class,
+                () -> userService.authenticate("test@example.com", "wrong"));
+    }
+
+    @Test
+    void deleteUser_AdminDeletingSelf_IsRejected() {
+        testUser.setId(7L);
+        when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(testUser));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.deleteUser(7L, "test@example.com"));
+        verify(userRepository, never()).delete(any());
+    }
+
+    @Test
+    void adminUpdateUser_ChangesRole() {
+        testUser.setId(7L);
+        testUser.setRole(Role.USER);
+        when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(testUser));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        com.stageflow.userservice.dto.AdminUpdateUserRequest req = new com.stageflow.userservice.dto.AdminUpdateUserRequest();
+        req.setRole("admin");
+
+        assertEquals(Role.ADMIN, userService.adminUpdateUser(7L, req, "other-admin@example.com").getRole());
+    }
 }

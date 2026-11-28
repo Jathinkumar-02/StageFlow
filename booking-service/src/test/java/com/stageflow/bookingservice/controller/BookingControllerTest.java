@@ -30,15 +30,30 @@ class BookingControllerTest {
     @Mock
     private BookingService bookingService;
 
+    @org.mockito.Spy
+    private com.stageflow.bookingservice.service.TicketService ticketService =
+            new com.stageflow.bookingservice.service.TicketService("test-ticket-secret");
+
+    @org.mockito.Mock
+    private com.stageflow.bookingservice.service.PaymentService paymentService;
+
     @InjectMocks
     private BookingController bookingController;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        var owner = new com.stageflow.bookingservice.security.AuthenticatedUser(100L, "owner@stageflow.com", "USER");
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(owner, null, java.util.List.of()));
         mockMvc = MockMvcBuilders.standaloneSetup(bookingController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @Test

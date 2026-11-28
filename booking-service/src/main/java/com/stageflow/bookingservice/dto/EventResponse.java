@@ -13,6 +13,7 @@ public class EventResponse {
     private Integer capacity;
     private Integer availableSeats;
     private String status;
+    private java.math.BigDecimal ticketPrice;
 
     public EventResponse() {
     }
@@ -79,5 +80,13 @@ public class EventResponse {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public java.math.BigDecimal getTicketPrice() {
+        return ticketPrice;
+    }
+
+    public void setTicketPrice(java.math.BigDecimal ticketPrice) {
+        this.ticketPrice = ticketPrice;
     }
 }

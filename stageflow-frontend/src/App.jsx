@@ -1,9 +1,11 @@
 import React from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ProtectedRoute from "./components/ProtectedRoute";
+import ScrollToTop from "./components/ScrollToTop";
 
 // Pages
 import Home from "./pages/Home";
@@ -21,14 +23,17 @@ import AdminEvents from "./pages/AdminEvents";
 import CreateEvent from "./pages/CreateEvent";
 import EditEvent from "./pages/EditEvent";
 import Users from "./pages/Users";
+import CheckIn from "./pages/CheckIn";
 
 function App() {
   return (
+    <ThemeProvider>
     <AuthProvider>
       <Router>
-        <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100 selection:bg-indigo-500 selection:text-white">
+        <ScrollToTop />
+        <div className="min-h-screen flex flex-col">
           <Navbar />
-          <main className="flex-grow">
+          <main id="main" className="flex-grow">
             <Routes>
               {/* Public Routes */}
               <Route path="/" element={<Home />} />
@@ -105,6 +110,15 @@ function App() {
                 }
               />
 
+              <Route
+                path="/admin/check-in"
+                element={
+                  <ProtectedRoute adminOnly>
+                    <CheckIn />
+                  </ProtectedRoute>
+                }
+              />
+
               {/* Fallback */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -113,6 +127,7 @@ function App() {
         </div>
       </Router>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
 

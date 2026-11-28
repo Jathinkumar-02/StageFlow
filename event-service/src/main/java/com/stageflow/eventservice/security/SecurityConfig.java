@@ -18,9 +18,13 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final InternalApiKeyFilter internalApiKeyFilter;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalApiKeyFilter internalApiKeyFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.internalApiKeyFilter = internalApiKeyFilter;
     }
 
     @Bean
@@ -34,19 +38,24 @@ public class SecurityConfig {
                 .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
             )
             .authorizeHttpRequests(auth -> auth
+                // No user JWT needed here: InternalApiKeyFilter requires the
+                // shared X-Internal-Key header instead (service-to-service only).
                 .requestMatchers(
                     HttpMethod.POST,
                     "/api/events/*/reserve-capacity",
-                    "/api/events/*/release-capacity",
-                    "/api/events/{id}/reserve-capacity",
-                    "/api/events/{id}/release-capacity"
+                    "/api/events/*/release-capacity"
                 ).permitAll()
+                .requestMatchers("/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/events/**").permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(
                 jwtAuthenticationFilter,
                 UsernamePasswordAuthenticationFilter.class
+            )
+            .addFilterBefore(
+                internalApiKeyFilter,
+                JwtAuthenticationFilter.class
             );
 
         return http.build();

@@ -29,6 +29,10 @@ public class Event {
     @Column(nullable = false)
     private Integer availableSeats;
 
+    // Ticket price in INR. Null or 0 = free event (no payment step).
+    @Column(precision = 10, scale = 2)
+    private java.math.BigDecimal ticketPrice;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EventStatus status = EventStatus.UPCOMING;
@@ -122,5 +126,13 @@ public class Event {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public java.math.BigDecimal getTicketPrice() {
+        return ticketPrice;
+    }
+
+    public void setTicketPrice(java.math.BigDecimal ticketPrice) {
+        this.ticketPrice = ticketPrice;
     }
 }

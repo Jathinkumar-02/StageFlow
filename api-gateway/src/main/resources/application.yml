@@ -2,6 +2,11 @@ spring:
   application:
     name: api-gateway
   cloud:
+    # lb:// routes below use Spring Cloud LoadBalancer (round-robin across all
+    # instances registered in Eureka). Short cache so new instances get traffic fast.
+    loadbalancer:
+      cache:
+        ttl: 10s
     gateway:
       discovery:
         locator:
@@ -34,6 +39,8 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
     register-with-eureka: true
     fetch-registry: true
+    # Pick up new / stopped service instances quickly
+    registry-fetch-interval-seconds: 10
   instance:
     prefer-ip-address: true
 

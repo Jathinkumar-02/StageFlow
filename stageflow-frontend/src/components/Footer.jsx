@@ -1,72 +1,43 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { Ticket, Layers, Cpu, Globe } from "lucide-react";
+import { LogoMark, Wordmark } from "./StageFlowLogo";
 
-const Footer = () => {
-  return (
-    <footer className="bg-slate-950 border-t border-slate-900 mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-          <div className="md:col-span-2 space-y-4">
-            <div className="flex items-center space-x-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-md">
-                <Ticket className="w-4 h-4 text-white" />
-              </div>
-              <span className="text-xl font-bold text-white tracking-tight">
-                Stage<span className="gradient-text">Flow</span>
-              </span>
-            </div>
-            <p className="text-slate-400 text-sm max-w-sm leading-relaxed">
-              StageFlow is a state-of-the-art microservices-based event ticketing and real-time capacity management platform for modern venues.
-            </p>
-          </div>
-
-          <div>
-            <h4 className="text-sm font-semibold text-slate-200 uppercase tracking-wider mb-4">Quick Links</h4>
-            <ul className="space-y-2.5 text-sm">
-              <li>
-                <Link to="/" className="text-slate-400 hover:text-indigo-400 transition-colors">Home</Link>
-              </li>
-              <li>
-                <Link to="/events" className="text-slate-400 hover:text-indigo-400 transition-colors">Browse Events</Link>
-              </li>
-              <li>
-                <Link to="/login" className="text-slate-400 hover:text-indigo-400 transition-colors">Login / Portal</Link>
-              </li>
-              <li>
-                <Link to="/register" className="text-slate-400 hover:text-indigo-400 transition-colors">Register Account</Link>
-              </li>
-            </ul>
-          </div>
-
-          <div>
-            <h4 className="text-sm font-semibold text-slate-200 uppercase tracking-wider mb-4">System</h4>
-            <ul className="space-y-2.5 text-sm text-slate-400">
-              <li className="flex items-center space-x-2">
-                <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Spring Boot Microservices</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <Layers className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Spring Cloud API Gateway</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <Globe className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Vite + React + Tailwind CSS</span>
-              </li>
-            </ul>
-          </div>
+const Footer = () => (
+  <footer className="mt-auto border-t-[length:var(--border-w)] border-line">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid gap-8 md:grid-cols-[1.5fr_1fr_1fr]">
+      <div className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <LogoMark className="w-8 h-8" />
+          <Wordmark className="text-lg" />
         </div>
-
-        <div className="border-t border-slate-900 pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 space-y-4 sm:space-y-0">
-          <p>© {new Date().getFullYear()} StageFlow Event Ticketing System. Final Year Project.</p>
-          <div className="flex items-center space-x-1">
-            <span>Built with React & Microservices Architecture</span>
-          </div>
-        </div>
+        <p className="text-sm text-muted max-w-sm">
+          Find events, choose your exact seat, and walk in with a QR ticket.
+        </p>
       </div>
-    </footer>
-  );
-};
+      <div>
+        <h2 className="eyebrow mb-3">Explore</h2>
+        <ul className="space-y-2 text-sm">
+          <li><Link to="/events" className="text-muted hover:text-fg">All events</Link></li>
+          <li><Link to="/my-bookings" className="text-muted hover:text-fg">My tickets</Link></li>
+          <li><Link to="/register" className="text-muted hover:text-fg">Create an account</Link></li>
+        </ul>
+      </div>
+      <div>
+        <h2 className="eyebrow mb-3">Help</h2>
+        <ul className="space-y-2 text-sm text-muted">
+          <li>Seats are held for 5 minutes</li>
+          <li>One QR ticket per seat</li>
+          <li>Cancel any time before the show</li>
+        </ul>
+      </div>
+    </div>
+    <div className="border-t border-line-soft">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row gap-2 justify-between text-xs text-faint">
+        <span>© {new Date().getFullYear()} StageFlow</span>
+        <span>Spring Boot microservices · React</span>
+      </div>
+    </div>
+  </footer>
+);
 
 export default Footer;

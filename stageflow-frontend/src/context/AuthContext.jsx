@@ -111,6 +111,15 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem("stageflow_user");
   };
 
+  // Merge profile changes (e.g. a new name) into the stored user
+  const updateUser = (changes) => {
+    setUser((prev) => {
+      const next = { ...prev, ...changes };
+      localStorage.setItem("stageflow_user", JSON.stringify(next));
+      return next;
+    });
+  };
+
   const isAuthenticated = Boolean(token && user);
   const isAdmin = normalizeRole(user?.role) === "ADMIN";
 
@@ -123,6 +132,7 @@ export const AuthProvider = ({ children }) => {
         isAdmin,
         login,
         logout,
+        updateUser,
         loading,
       }}
     >

@@ -7,6 +7,7 @@ import com.stageflow.userservice.dto.RegisterRequest;
 import com.stageflow.userservice.dto.UserResponse;
 import com.stageflow.userservice.entity.Role;
 import com.stageflow.userservice.entity.User;
+import com.stageflow.userservice.exception.InvalidCredentialsException;
 import com.stageflow.userservice.security.JwtService;
 import com.stageflow.userservice.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,9 +28,6 @@ class AuthControllerTest {
 
     @Mock
     private UserService userService;
-
-    @Mock
-    private PasswordEncoder passwordEncoder;
 
     @Mock
     private JwtService jwtService;
@@ -72,20 +69,19 @@ class AuthControllerTest {
     }
 
     @Test
-    void register_WithAdminRole_CreatesUserWithRoleAdmin_Returns201() {
+    void register_WithAdminRoleInBody_StillCreatesRoleUser() {
+        // Security: a public sign-up must never be able to grant itself ADMIN
         registerRequest.setRole("ADMIN");
-        User savedAdmin = new User("Test Admin", "admin@example.com", "encodedPass", Role.ADMIN);
-        savedAdmin.setId(20L);
+        User savedUser = new User("Test User", "test@example.com", "encodedPass", Role.USER);
+        savedUser.setId(20L);
 
-        when(userService.createUser(any(User.class))).thenReturn(savedAdmin);
+        when(userService.createUser(any(User.class))).thenReturn(savedUser);
 
-        ResponseEntity<UserResponse> response = authController.register(registerRequest);
+        authController.register(registerRequest);
 
-        assertNotNull(response);
-        assertEquals(HttpStatus.CREATED, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals(20L, response.getBody().getId());
-        assertEquals(Role.ADMIN, response.getBody().getRole());
+        org.mockito.ArgumentCaptor<User> captor = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userService).createUser(captor.capture());
+        assertEquals(Role.USER, captor.getValue().getRole());
     }
 
     @Test
@@ -93,8 +89,7 @@ class AuthControllerTest {
         User user = new User("Test User", "test@example.com", "encodedPass", Role.USER);
         user.setId(5L);
 
-        when(userService.findByEmail("test@example.com")).thenReturn(user);
-        when(passwordEncoder.matches("password123", "encodedPass")).thenReturn(true);
+        when(userService.authenticate("test@example.com", "password123")).thenReturn(user);
         when(jwtService.generateToken("test@example.com", "USER", 5L)).thenReturn("jwt.token.mock");
 
         ResponseEntity<LoginResponse> response = authController.login(loginRequest);
@@ -113,8 +108,7 @@ class AuthControllerTest {
         User admin = new User("Admin User", "test@example.com", "encodedPass", Role.ADMIN);
         admin.setId(1L);
 
-        when(userService.findByEmail("test@example.com")).thenReturn(admin);
-        when(passwordEncoder.matches("password123", "encodedPass")).thenReturn(true);
+        when(userService.authenticate("test@example.com", "password123")).thenReturn(admin);
         when(jwtService.generateToken("test@example.com", "ADMIN", 1L)).thenReturn("admin.token.mock");
 
         ResponseEntity<LoginResponse> response = authController.login(loginRequest);
@@ -127,13 +121,11 @@ class AuthControllerTest {
     }
 
     @Test
-    void login_InvalidPassword_ThrowsException() {
-        User user = new User("Test User", "test@example.com", "encodedPass", Role.USER);
+    void login_InvalidPassword_ThrowsInvalidCredentials() {
+        when(userService.authenticate("test@example.com", "password123"))
+                .thenThrow(new InvalidCredentialsException());
 
-        when(userService.findByEmail("test@example.com")).thenReturn(user);
-        when(passwordEncoder.matches("password123", "encodedPass")).thenReturn(false);
-
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> authController.login(loginRequest));
+        RuntimeException ex = assertThrows(InvalidCredentialsException.class, () -> authController.login(loginRequest));
         assertEquals("Invalid email or password", ex.getMessage());
     }
 }

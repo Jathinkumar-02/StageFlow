@@ -69,6 +69,15 @@ public class JwtService {
                 .get("role", String.class);
     }
 
+    /** All claims of a verified token (throws if the signature is wrong or it has expired). */
+    public io.jsonwebtoken.Claims extractAllClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
     public boolean isTokenValid(String token) {
 
         try {

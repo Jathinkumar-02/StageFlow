@@ -30,6 +30,9 @@ public class Booking {
 
     private LocalDateTime updatedAt;
 
+    // Set when an admin scans the ticket QR at the venue entrance
+    private LocalDateTime checkedInAt;
+
     public Booking() {
     }
 
@@ -86,5 +89,13 @@ public class Booking {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public LocalDateTime getCheckedInAt() {
+        return checkedInAt;
+    }
+
+    public void setCheckedInAt(LocalDateTime checkedInAt) {
+        this.checkedInAt = checkedInAt;
     }
 }
